@@ -1,69 +1,127 @@
-// Plane physics shared by the host simulation and the client's local prediction.
-// Pure, deterministic, no timers: the same step runs on both phones.
-import { WORLD, type Input, type PlaneView, type Side } from './protocol'
+// Top-down flight physics in a sideways-view arena: steer toward the pad direction and the
+// plane always flies forward, wrapping around every edge. Shared by the host simulation and
+// the client's local prediction, so keep both in sync.
+import { PLAY, WORLD, type Input, type PlaneView, type Side } from './protocol'
 
-export const BOUNDS = { x0: 12, x1: WORLD.w - 12, y0: 28, y1: 148 } as const
-export const HIT_R = 8
+export const HIT_R = 9
 export const PLANE_W = 26
 export const PLANE_H = 15
+export const SPEED = 84
+export const TURN_RATE = 4.8 // radians per second
+export const BULLET_SPEED = 230
+export const BULLET_LIFE = 1.7
 
-const ACCEL_X = 560
-const ACCEL_Y = 520
-const MAX_SPEED = 86
-const DRAG = 3.4
+export const PLAY_W = PLAY.x1 - PLAY.x0
+export const PLAY_H = PLAY.y1 - PLAY.y0
 
-export function spawnPoint(side: Side): { x: number; y: number; dir: 1 | -1 } {
-  return side === 0 ? { x: 48, y: 88, dir: 1 } : { x: WORLD.w - 48, y: 88, dir: -1 }
+export const SPAWNS: Record<Side, { x: number; y: number; angle: number }> = {
+  0: { x: 42, y: 100, angle: 0 },
+  1: { x: 214, y: 100, angle: Math.PI },
+  2: { x: 128, y: 54, angle: Math.PI / 2 },
+  3: { x: 128, y: 142, angle: -Math.PI / 2 },
+}
+
+const TAU = Math.PI * 2
+
+export function wrapX(x: number): number {
+  const r = x % WORLD.w
+  return r < 0 ? r + WORLD.w : r
+}
+
+export function wrapY(y: number): number {
+  let r = (y - PLAY.y0) % PLAY_H
+  if (r < 0) r += PLAY_H
+  return r + PLAY.y0
+}
+
+export function wrapPoint(p: { x: number; y: number }) {
+  p.x = wrapX(p.x)
+  p.y = wrapY(p.y)
+}
+
+/** Shortest vector from a to b on the wrapping arena. */
+export function torusDelta(ax: number, ay: number, bx: number, by: number): { dx: number; dy: number } {
+  let dx = bx - ax
+  if (dx > PLAY_W / 2) dx -= PLAY_W
+  else if (dx < -PLAY_W / 2) dx += PLAY_W
+  let dy = by - ay
+  if (dy > PLAY_H / 2) dy -= PLAY_H
+  else if (dy < -PLAY_H / 2) dy += PLAY_H
+  return { dx, dy }
+}
+
+export function torusDist(ax: number, ay: number, bx: number, by: number): number {
+  const d = torusDelta(ax, ay, bx, by)
+  return Math.hypot(d.dx, d.dy)
+}
+
+/** Normalize an angle to (-PI, PI]. */
+export function normAngle(a: number): number {
+  a = a % TAU
+  if (a > Math.PI) a -= TAU
+  else if (a <= -Math.PI) a += TAU
+  return a
 }
 
 export function makePlane(side: Side): PlaneView {
-  const p = spawnPoint(side)
-  return { x: p.x, y: p.y, vx: 0, vy: 0, dir: p.dir, hp: 3, alive: true, respawn: 0, invuln: 0, fire: 0 }
+  const sp = SPAWNS[side]
+  return { x: sp.x, y: sp.y, vx: 0, vy: 0, angle: sp.angle, hp: 3, alive: true, active: true, respawn: 0, invuln: 0, fire: 0 }
+}
+
+export function respawnPlane(p: PlaneView, side: Side, invuln: number) {
+  const sp = SPAWNS[side]
+  p.x = sp.x
+  p.y = sp.y
+  p.vx = 0
+  p.vy = 0
+  p.angle = sp.angle
+  p.hp = 3
+  p.alive = true
+  p.active = true
+  p.respawn = 0
+  p.invuln = invuln
+  p.fire = 0
 }
 
 /** Integrate one alive plane for `dt` seconds. Dead planes are handled by the game (respawn timer). */
 export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.fire = Math.max(0, p.fire - dt)
   if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt)
-  if (!p.alive) return
+  if (!p.alive) {
+    p.vx = 0
+    p.vy = 0
+    return
+  }
 
   const ix = (input.r ? 1 : 0) - (input.l ? 1 : 0)
   const iy = (input.d ? 1 : 0) - (input.u ? 1 : 0)
-
-  p.vx += ix * ACCEL_X * dt
-  p.vy += iy * ACCEL_Y * dt
-
-  const drag = Math.max(0, 1 - DRAG * dt)
-  p.vx *= drag
-  p.vy *= drag
-
-  const sp = Math.hypot(p.vx, p.vy)
-  if (sp > MAX_SPEED) {
-    p.vx = (p.vx / sp) * MAX_SPEED
-    p.vy = (p.vy / sp) * MAX_SPEED
+  if (ix !== 0 || iy !== 0) {
+    const want = Math.atan2(iy, ix)
+    const diff = normAngle(want - p.angle)
+    const max = TURN_RATE * dt
+    p.angle = normAngle(p.angle + Math.max(-max, Math.min(max, diff)))
   }
 
+  // Always flying forward: turning draws an arc and a loop leaves a smoke ring.
+  p.vx = Math.cos(p.angle) * SPEED
+  p.vy = Math.sin(p.angle) * SPEED
   p.x += p.vx * dt
   p.y += p.vy * dt
-
-  if (p.x < BOUNDS.x0) {
-    p.x = BOUNDS.x0
-    if (p.vx < 0) p.vx = 0
-  } else if (p.x > BOUNDS.x1) {
-    p.x = BOUNDS.x1
-    if (p.vx > 0) p.vx = 0
-  }
-  if (p.y < BOUNDS.y0) {
-    p.y = BOUNDS.y0
-    if (p.vy < 0) p.vy = 0
-  } else if (p.y > BOUNDS.y1) {
-    p.y = BOUNDS.y1
-    if (p.vy > 0) p.vy = 0
-  }
-
-  if (ix !== 0) p.dir = ix > 0 ? 1 : -1
+  wrapPoint(p)
 }
 
 export function clonePlane(p: PlaneView): PlaneView {
-  return { x: p.x, y: p.y, vx: p.vx, vy: p.vy, dir: p.dir, hp: p.hp, alive: p.alive, respawn: p.respawn, invuln: p.invuln, fire: p.fire }
+  return {
+    x: p.x,
+    y: p.y,
+    vx: p.vx,
+    vy: p.vy,
+    angle: p.angle,
+    hp: p.hp,
+    alive: p.alive,
+    active: p.active,
+    respawn: p.respawn,
+    invuln: p.invuln,
+    fire: p.fire,
+  }
 }

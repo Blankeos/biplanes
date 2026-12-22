@@ -1,29 +1,39 @@
-// One duel: a Game plus the two channels (the host's own loopback and the guest's data channel).
+// One room: a Game plus the host's loopback and up to three guest data channels.
 // Transport-agnostic; runs in the host phone's browser.
 import type { ClientMsg, ServerMsg, Side } from '../shared/protocol'
 import { Game, type GameOptions } from './game'
 
-/** The minimum a transport must give us: a data channel to the other phone, or the host's own loopback. */
+/** The minimum a transport must give us: a data channel to a phone, or the host's own loopback. */
 export interface Sock {
   send(data: string): void
   close(): void
 }
 
-type Who = 'host' | 'guest'
+const GUEST_SIDES: Side[] = [1, 2, 3]
 
 export class Hub {
   readonly game: Game
-  private socks = new Map<Who, Sock>()
-  private roles = new WeakMap<Sock, Who>()
-  private guestId: string | null = null
-  private guestSeen = 0
+  private host: Sock | null = null
+  private guests: (Sock | null)[] = [null, null, null, null]
+  private guestIds = new Map<Side, string>()
+  private seen = new Map<Side, number>()
+  private roles = new WeakMap<Sock, Side>()
   private timer: ReturnType<typeof setInterval> | null = null
   private last = performance.now()
   private netAcc = 0
 
   constructor(opts: Partial<GameOptions> = {}) {
-    this.game = new Game((to, msg) => this.socks.get(to)?.send(JSON.stringify(msg)), opts)
+    this.game = new Game((to, msg) => this.sendTo(to, msg), opts)
     this.timer = setInterval(() => this.tick(), 16)
+  }
+
+  private sockOf(side: Side): Sock | null {
+    return side === 0 ? this.host : this.guests[side]!
+  }
+
+  private sendTo(side: Side, msg: ServerMsg) {
+    const s = this.sockOf(side)
+    if (s) s.send(JSON.stringify(msg))
   }
 
   private tick() {
@@ -36,26 +46,16 @@ export class Hub {
       this.netAcc = 0
       this.game.broadcast()
     }
-    // The guest pings twice a second; a silent channel means the phone vanished.
-    if (this.socks.has('guest') && now - this.guestSeen > 2500) this.dropGuest()
-  }
-
-  private dropGuest() {
-    const sock = this.socks.get('guest')
-    if (!sock) return
-    this.socks.delete('guest')
-    this.roles.delete(sock)
-    this.guestId = null
-    this.game.setGuestOnline(false)
-    try {
-      sock.close()
-    } catch {}
+    // Guests ping twice a second; a silent channel means the phone vanished.
+    for (const side of GUEST_SIDES) {
+      if (this.guests[side] && now - (this.seen.get(side) ?? 0) > 2500) this.drop(side)
+    }
   }
 
   /** The host's own phone: a socket whose far end is this very tab. */
   addHost(sock: Sock) {
-    this.roles.set(sock, 'host')
-    this.socks.set('host', sock)
+    this.host = sock
+    this.roles.set(sock, 0)
     this.game.broadcast()
   }
 
@@ -69,44 +69,60 @@ export class Hub {
     if (msg.t === 'join') {
       const id = typeof msg.id === 'string' && /^[\w-]{6,40}$/.test(msg.id) ? msg.id : ''
       if (!id) return
-      const current = this.socks.get('guest')
-      if (current && this.guestId !== id && this.game.guestOnline) {
-        sock.send(JSON.stringify({ t: 'err', msg: 'ROOM FULL' } satisfies ServerMsg))
-        sock.close()
-        return
+      // Same phone reconnecting gets its old side back; a new phone takes the first open seat.
+      let side: Side | undefined = GUEST_SIDES.find((s) => this.guestIds.get(s) === id)
+      if (side === undefined) {
+        side = GUEST_SIDES.find((s) => !this.guests[s])
+        if (side === undefined) {
+          sock.send(JSON.stringify({ t: 'err', msg: 'ROOM FULL' } satisfies ServerMsg))
+          sock.close()
+          return
+        }
+        this.guestIds.set(side, id)
       }
-      if (this.guestId !== id) {
-        // A different phone takes the open seat (only possible while the old guest is gone).
-        this.guestId = id
-        this.game.setGuestOnline(false)
-      }
-      const old = this.socks.get('guest')
+      const old = this.guests[side]
       if (old && old !== sock) {
         this.roles.delete(old)
-        old.close()
+        try {
+          old.close()
+        } catch {}
       }
-      this.roles.set(sock, 'guest')
-      this.socks.set('guest', sock)
-      this.guestSeen = performance.now()
-      this.game.setGuestOnline(true)
+      this.guests[side] = sock
+      this.roles.set(sock, side)
+      this.seen.set(side, performance.now())
+      sock.send(JSON.stringify({ t: 'you', side } satisfies ServerMsg))
+      this.game.setConnected(side, true)
       return
     }
-    const who = this.roles.get(sock)
-    if (!who) return
-    if (who === 'guest') this.guestSeen = performance.now()
+    const side = this.roles.get(sock)
+    if (side === undefined) return
+    if (side !== 0) this.seen.set(side, performance.now())
     if (msg.t === 'ping') return
-    const side: Side = who === 'host' ? 0 : 1
     this.game.handle(side, msg)
   }
 
   close(sock: Sock) {
-    const who = this.roles.get(sock)
-    if (!who || this.socks.get(who) !== sock) return
-    if (who === 'guest') {
-      this.dropGuest()
+    const side = this.roles.get(sock)
+    if (side === undefined) return
+    if (side === 0) {
+      if (this.host === sock) this.host = null
       return
     }
-    this.socks.delete(who)
+    if (this.guests[side] !== sock) return
+    this.drop(side)
+  }
+
+  private drop(side: Side) {
+    const sock = this.guests[side]
+    if (!sock) return
+    this.guests[side] = null
+    this.roles.delete(sock)
+    this.seen.delete(side)
+    this.guestIds.delete(side)
+    this.game.setConnected(side, false)
+    try {
+      sock.close()
+    } catch {}
   }
 
   dispose() {
@@ -114,3 +130,4 @@ export class Hub {
     this.timer = null
   }
 }
+
