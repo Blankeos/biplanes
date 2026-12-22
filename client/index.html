@@ -39,13 +39,19 @@
       <div id="overlay">
         <div id="panel-lobby" class="panel" hidden>
           <div class="kicker">SCAN TO JOIN</div>
-          <div class="qr-wrap"><canvas id="qr"></canvas></div>
-          <div class="code-row"><span class="label">ROOM</span><span id="code" class="code"></span></div>
-          <div class="players" id="lobby-players"></div>
-          <div class="count" id="lobby-count">1/4 PILOTS</div>
-          <button id="start" class="btn" type="button">START</button>
-          <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
-          <div id="lobby-wait" class="waiting blink">WAITING FOR PLAYERS...</div>
+          <div class="lobby-grid">
+            <div class="qr-wrap"><canvas id="qr"></canvas></div>
+            <div class="lobby-info">
+              <div class="code-row"><span class="label">ROOM</span><span id="code" class="code"></span></div>
+              <div class="players" id="lobby-players"></div>
+              <div class="count" id="lobby-count">1/4 PILOTS</div>
+              <button id="start" class="btn" type="button">START</button>
+            </div>
+          </div>
+          <div class="lobby-foot">
+            <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
+            <div id="lobby-wait" class="waiting blink">WAITING FOR PLAYERS...</div>
+          </div>
         </div>
 
         <div id="panel-wait" class="panel" hidden>

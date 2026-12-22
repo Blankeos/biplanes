@@ -203,12 +203,9 @@ function qrSize(pause: boolean) {
   const w = innerWidth
   const h = innerHeight
   const portrait = h > w
-  if (pause) return Math.round(Math.max(110, Math.min(w * 0.44, h * 0.26, 170)))
-  if (portrait) {
-    if (h <= 700) return Math.round(Math.max(100, Math.min(w * 0.5, 120)))
-    return Math.round(Math.max(130, Math.min(w * 0.52, h * 0.21, 200)))
-  }
-  return Math.round(Math.max(110, Math.min(w * 0.4, h * 0.33, 190)))
+  if (pause) return Math.round(Math.max(100, Math.min(w * 0.4, h * 0.2, 150)))
+  if (portrait) return Math.round(Math.max(100, Math.min(w * 0.4, h * 0.2, 170)))
+  return Math.round(Math.max(100, Math.min(w * 0.32, h * 0.32, 170)))
 }
 
 let qrToken = 0
@@ -498,16 +495,15 @@ function buildView(now: number): ViewState | null {
         bullets.push({
           ...bb,
           x: lerpWrap(ba.x, bb.x, t, WORLD.w, 0),
-          y: lerpWrap(ba.y, bb.y, t, PLAY_H, PLAY.y0),
+          y: ba.y + (bb.y - ba.y) * t,
         })
       } else bullets.push({ ...bb })
     }
   } else {
     for (const ba of sa.bullets) {
       const bb = { ...ba }
-      bb.x += bb.vx * extra
+      bb.x = wrapX(bb.x + bb.vx * extra)
       bb.y += bb.vy * extra
-      wrapPoint(bb)
       bullets.push(bb)
     }
   }

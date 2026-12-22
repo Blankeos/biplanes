@@ -131,6 +131,9 @@ button:focus-visible {
   width: min(100%, 360px);
   max-height: 100%;
   overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
   padding: 14px 14px 16px;
   text-align: center;
   background: var(--panel);
@@ -184,6 +187,55 @@ button:focus-visible {
 }
 #panel-connect .code {
   margin: 6px 0 16px;
+}
+
+.lobby-grid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin-bottom: 10px;
+}
+.lobby-grid .qr-wrap {
+  flex: none;
+  margin: 0;
+}
+.lobby-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.lobby-info .code-row {
+  margin: 0 0 4px;
+}
+.lobby-info .code {
+  font-size: 18px;
+}
+.lobby-info .players {
+  margin: 2px 0;
+}
+.lobby-info .count {
+  margin: 2px 0 8px;
+}
+#start {
+  font-size: 9px;
+  padding: 11px 8px;
+  white-space: nowrap;
+  max-width: 100%;
+}
+.lobby-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.lobby-foot .btn-small {
+  margin-top: 0;
+}
+.lobby-foot .waiting {
+  margin-top: 0;
 }
 
 .players {
@@ -483,9 +535,20 @@ body.playing #controls {
   .count {
     margin: 2px 0 8px;
   }
-  #panel-lobby .btn,
-  #panel-wait .btn {
+  .lobby-grid {
+    gap: 10px;
     margin-bottom: 6px;
+  }
+  .lobby-info .code {
+    font-size: 16px;
+  }
+  .lobby-info .count {
+    margin: 0 0 6px;
+  }
+  .lobby-foot {
+    flex-direction: row;
+    justify-content: center;
+    gap: 10px;
   }
   .waiting {
     margin-top: 6px;
@@ -516,8 +579,7 @@ body.playing #controls {
   .panel {
     padding: 10px 10px 12px;
   }
-  #panel-lobby .hint,
-  #panel-lobby #share {
+  #panel-lobby .hint {
     display: none;
   }
   .kicker {
