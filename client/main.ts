@@ -230,6 +230,9 @@ async function drawQR(pause: boolean) {
   if (token !== qrToken) return
   const target = pause ? qr2 : qr
   const size = qrSize(pause)
+  // Reserve the final size before the async draw so the panel never jumps.
+  target.style.width = `${size}px`
+  target.style.height = `${size}px`
   const dpr = Math.min(2, window.devicePixelRatio || 1)
   try {
     await QRCode.toCanvas(target, url, {
@@ -239,6 +242,7 @@ async function drawQR(pause: boolean) {
       color: { dark: '#101018', light: '#fcfcfc' },
     })
   } catch {}
+  // qrcode.toCanvas writes its own CSS size; pin it back to our layout size.
   target.style.width = `${size}px`
   target.style.height = `${size}px`
 }
@@ -250,13 +254,14 @@ function setHTML(el: HTMLElement, html: string) {
   if (el.innerHTML !== html) el.innerHTML = html
 }
 
+/** Fixed 4-slot roster: joined pilots light up, empty seats stay dim, your own name is underlined. */
 function playersHTML(s: Snapshot): string {
   const out: string[] = []
   for (const side of SIDE_LIST) {
-    if (!s.connected[side]) continue
     const c = SIDE_COLORS[side]
-    const you = side === localSide ? ' (YOU)' : ''
-    out.push(`<span class="pilot" style="color:${c.light}">${c.name}${you}</span>`)
+    const on = !!s.connected[side]
+    const you = on && side === localSide
+    out.push(`<span class="pilot${on ? ' on' : ' off'}${you ? ' you' : ''}"${on ? ` style="color:${c.light}"` : ''}>${c.name}</span>`)
   }
   return out.join('')
 }
@@ -316,14 +321,14 @@ function updateOverlay(now: number) {
     const full = errMsg === 'ROOM FULL'
     setText(joinStatus, full ? 'ROOM IS FULL' : everOnline ? 'RECONNECTING...' : 'CONNECTING...')
     const slow = !full && !netOnline && now - joinedAt > 6000
-    joinHint.hidden = !slow
-    if (slow) joinHint.innerHTML = 'CANT REACH HOST.<br>SAME WIFI, THEN REOPEN THE LINK.'
+    setHTML(joinHint, slow ? 'CANT REACH HOST.<br>SAME WIFI, THEN REOPEN THE LINK.' : '')
   }
 
   if (panel === 'result' && s && s.winner !== null) {
     const win = s.winner === localSide
     setText(resultTitle, win ? 'YOU WIN!' : `${SIDE_COLORS[s.winner].name} WINS!`)
     resultTitle.className = `big ${win ? 'win' : 'lose'}`
+    resultTitle.style.color = win ? 'var(--yellow)' : SIDE_COLORS[s.winner].light
     const scores: string[] = []
     for (const side of SIDE_LIST) {
       if (!s.planes[side]?.active) continue
@@ -335,14 +340,12 @@ function updateOverlay(now: number) {
       const ready = SIDE_LIST.filter((side) => side !== 0 && s.connected[side] && s.ready[side]).map((side) => SIDE_COLORS[side].name)
       rematchBtn.disabled = connectedCount(s) < 2
       setText(rematchBtn, 'REMATCH')
-      resultNote.hidden = ready.length === 0
-      if (ready.length) resultNote.textContent = `${ready.join(' + ')} READY!`
+      setText(resultNote, ready.length ? `${ready.join(' + ')} READY!` : '')
     } else {
       const myReady = !!s.ready[localSide]
       rematchBtn.disabled = myReady
       setText(rematchBtn, myReady ? 'WAITING FOR HOST...' : 'REMATCH')
-      resultNote.hidden = !myReady
-      if (myReady) resultNote.textContent = 'WAITING FOR HOST...'
+      setText(resultNote, '')
     }
   }
 }
@@ -385,7 +388,7 @@ function leaveRoom() {
   localSide = 1
   evDelay = 55
   codeInput.value = ''
-  codeErr.hidden = true
+  codeErr.textContent = ''
 }
 
 function enterRoom(code: string, host: boolean) {
@@ -398,7 +401,7 @@ function enterRoom(code: string, host: boolean) {
   evDelay = host ? 0 : 55
   for (const el of [$('code'), $('code2'), $('join-code')]) el.textContent = code
   codeInput.value = ''
-  codeErr.hidden = true
+  codeErr.textContent = ''
   codeInput.blur()
   net = new Net(code, host, netHandlers)
   if (!host) net.join(deviceId())
@@ -429,14 +432,21 @@ function goHome() {
   navigate(homeUrl())
 }
 
+/** Accept a typed code or a pasted invite link (…?r=CODE). */
+function normalizeCode(raw: string): string {
+  const fromLink = raw.match(/[?&]r=([A-Za-z0-9]{3,8})/)
+  const code = fromLink ? fromLink[1]! : raw
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
+}
+
 function submitCode() {
-  const code = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
+  const code = normalizeCode(codeInput.value)
   codeInput.value = code
   if (code.length !== 4) {
-    codeErr.hidden = false
+    codeErr.textContent = 'ENTER THE 4-LETTER ROOM CODE'
     return
   }
-  codeErr.hidden = true
+  codeErr.textContent = ''
   sfx.unlock()
   sfx.ui()
   navigate(joinUrlFor(code))
@@ -456,18 +466,19 @@ homeJoin.addEventListener('click', () => {
 })
 codeBack.addEventListener('click', () => {
   sfx.ui()
-  codeErr.hidden = true
+  codeErr.textContent = ''
   homeMode = 'home'
   showPanel('home')
 })
 codeGo.addEventListener('click', submitCode)
 codeInput.addEventListener('input', () => {
-  const v = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
+  const v = normalizeCode(codeInput.value)
   if (codeInput.value !== v) codeInput.value = v
-  codeErr.hidden = true
+  codeErr.textContent = ''
 })
 codeInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') submitCode()
+  else if (e.key === 'Escape') codeBack.click()
 })
 for (const btn of [lobbyHome, waitHome, connectHome, pauseHome, resultHome]) btn.addEventListener('click', goHome)
 
