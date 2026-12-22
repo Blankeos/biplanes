@@ -14,7 +14,7 @@ import {
   type Snapshot,
 } from '../shared/protocol'
 import { clonePlane, normAngle, stepPlane, torusDelta, wrapPoint, wrapX } from '../shared/physics'
-import { SIDE_COLORS, SIDE_LIST } from './art'
+import { SIDE_COLORS, SIDE_LIST, artReady } from './art'
 import { Sfx } from './audio'
 import { Fx } from './fx'
 import { Controls } from './input'
@@ -672,6 +672,7 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 
-// initial render so the title shows before the first snapshot arrives
+// Wait for the sprite/background images (tiny local assets), then start drawing.
+await artReady
 renderer.draw(null, localSide, performance.now() / 1000, fx)
 requestAnimationFrame(frame)

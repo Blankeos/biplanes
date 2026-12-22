@@ -10,5 +10,6 @@
 - Guest inputs: sent every 50ms while count/play plus on change; host ignores stale inputs after 0.45s.
 - `bun test` covers game rules. `bun run typecheck` before committing.
 - All sound is synthesized with WebAudio (`client/audio.ts`); never add recorded samples.
+- Art: `client/background.png`, `client/sprites-planes.png` (4x 32x32 cells), `client/sprites-pilot.png` (4 poses x 32x32) are true 1x pixel art generated via Codex + pixel-art-fixer (sources/fixed sheets in `art-src/`, see its README). `client/art.ts` keys out the magenta background and recolors the red pilot accent per side; `client/render.ts` draws the background directly and outlines title text.
 - UI rules: NES-flat colors, pixel font (Press Start 2P for DOM, bitmap font in canvas), terse copy, no scrolling page, no website feel. Portrait puts the 4:3 screen on top and controls/panels below; landscape fills the screen with controls in the corners. Mute sits below the screen in portrait so it never covers the HUD. Host lobby is a side-by-side QR + info/START grid; `qrSize()` scales the QR from viewport height so START and SHARE stay visible without scrolling even on 375x600.
 - For two-browser P2P QA with agent-browser on this Mac, launch both with `--args "--disable-features=WebRtcHideLocalIpsWithMdns"` or ICE stays in `checking`.

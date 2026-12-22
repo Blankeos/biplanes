@@ -54,6 +54,7 @@ export function textWidth(str: string, scale = 1): number {
 export interface TextOpts {
   color?: string
   shadow?: string | false
+  outline?: string
   scale?: number
   align?: 'left' | 'center' | 'right'
 }
@@ -84,6 +85,12 @@ export function drawText(ctx: CanvasRenderingContext2D, raw: string, x: number, 
     }
   }
 
-  if (shadow) paint(scale, scale, shadow)
+  if (opts.outline) {
+    for (const dx of [-scale, 0, scale]) {
+      for (const dy of [-scale, 0, scale]) {
+        if (dx !== 0 || dy !== 0) paint(dx, dy, opts.outline)
+      }
+    }
+  } else if (shadow) paint(scale, scale, shadow)
   paint(0, 0, color)
 }
