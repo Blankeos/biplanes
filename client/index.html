@@ -61,30 +61,29 @@
             spellcheck="false"
             aria-label="Room code"
           />
-          <div id="code-err" class="hint" hidden>ENTER THE 4-LETTER ROOM CODE</div>
-          <div class="join-actions">
+          <div id="code-err" class="hint err" hidden>ENTER THE 4-LETTER ROOM CODE</div>
+          <div class="btn-row">
             <button id="code-go" class="btn" type="button">JOIN</button>
             <button id="code-back" class="btn btn-small" type="button">BACK</button>
           </div>
         </div>
 
-        <div id="panel-lobby" class="panel" hidden>
+        <div id="panel-lobby" class="panel panel-lobby" hidden>
           <div class="kicker">SCAN TO JOIN</div>
           <div class="lobby-grid">
             <div class="qr-wrap"><canvas id="qr"></canvas></div>
             <div class="lobby-info">
-              <div class="code-row"><span class="label">ROOM</span><span id="code" class="code"></span></div>
+              <div class="room-label">ROOM</div>
+              <div class="code" id="code"></div>
               <div class="players" id="lobby-players"></div>
               <div class="count" id="lobby-count">1/4 PILOTS</div>
-              <button id="start" class="btn" type="button">START</button>
+              <div id="lobby-wait" class="status blink">WAITING...</div>
             </div>
           </div>
-          <div class="lobby-foot">
-            <div class="lobby-actions">
-              <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
-              <button id="lobby-home" class="btn btn-small" type="button">HOME</button>
-            </div>
-            <div id="lobby-wait" class="waiting blink">WAITING FOR PLAYERS...</div>
+          <button id="start" class="btn btn-wide" type="button">START</button>
+          <div class="btn-row">
+            <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
+            <button id="lobby-home" class="btn btn-small" type="button">HOME</button>
           </div>
         </div>
 
@@ -94,7 +93,7 @@
           <div class="players" id="wait-players"></div>
           <div class="waiting blink">HOST WILL START THE DOGFIGHT...</div>
           <div class="hint">FLY WITH THE PAD · HOLD FIRE TO SHOOT</div>
-          <button id="wait-home" class="btn btn-small home-btn" type="button">HOME</button>
+          <button id="wait-home" class="btn btn-small" type="button">HOME</button>
         </div>
 
         <div id="panel-connect" class="panel" hidden>
@@ -102,14 +101,14 @@
           <div id="join-code" class="code"></div>
           <div id="join-status" class="blink waiting">CONNECTING...</div>
           <div id="join-hint" class="hint" hidden></div>
-          <button id="connect-home" class="btn btn-small home-btn" type="button">HOME</button>
+          <button id="connect-home" class="btn btn-small" type="button">HOME</button>
         </div>
 
         <div id="panel-result" class="panel" hidden>
           <div id="result-title" class="big win">YOU WIN!</div>
           <div id="result-score" class="scores"></div>
           <div id="result-note" class="hint" hidden></div>
-          <button id="rematch" class="btn" type="button">REMATCH</button>
+          <button id="rematch" class="btn btn-wide" type="button">REMATCH</button>
         </div>
 
         <div id="panel-pause" class="panel" hidden>

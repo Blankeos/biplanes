@@ -301,7 +301,7 @@ function updateOverlay(now: number) {
     setText(lobbyCount, `${n}/${MAX_PLAYERS} PILOTS`)
     startBtn.disabled = n < 2
     setText(startBtn, n < 2 ? 'NEED 2+ PILOTS' : 'START')
-    setText(lobbyWait, n < 2 ? 'WAITING FOR PLAYERS...' : 'READY WHEN YOU ARE')
+    setText(lobbyWait, n < 2 ? 'WAITING...' : 'READY TO START')
     lobbyWait.classList.toggle('blink', n < 2)
   }
 
