@@ -92,13 +92,20 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
     return
   }
 
-  const ix = (input.r ? 1 : 0) - (input.l ? 1 : 0)
-  const iy = (input.d ? 1 : 0) - (input.u ? 1 : 0)
-  if (ix !== 0 || iy !== 0) {
-    const want = Math.atan2(iy, ix)
-    const diff = normAngle(want - p.angle)
-    const max = TURN_RATE * dt
-    p.angle = normAngle(p.angle + Math.max(-max, Math.min(max, diff)))
+  // Keyboard A/D: rotate directly (counter-clockwise / clockwise).
+  const turn = (input.tr ? 1 : 0) - (input.tl ? 1 : 0)
+  if (turn !== 0) {
+    p.angle = normAngle(p.angle + turn * TURN_RATE * dt)
+  } else {
+    // Touch joystick: steer toward the direction being held.
+    const ix = (input.r ? 1 : 0) - (input.l ? 1 : 0)
+    const iy = (input.d ? 1 : 0) - (input.u ? 1 : 0)
+    if (ix !== 0 || iy !== 0) {
+      const want = Math.atan2(iy, ix)
+      const diff = normAngle(want - p.angle)
+      const max = TURN_RATE * dt
+      p.angle = normAngle(p.angle + Math.max(-max, Math.min(max, diff)))
+    }
   }
 
   // Always flying forward: turning draws an arc and a loop leaves a smoke ring.

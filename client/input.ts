@@ -1,8 +1,8 @@
 // One thumb on the d-pad, the other on FIRE. Keyboard (arrows/WASD + space) works on a laptop too.
 import { NO_INPUT, type Input } from '../shared/protocol'
 
-type Key = 'l' | 'r' | 'u' | 'd' | 'f'
-const EMPTY: Record<Key, boolean> = { l: false, r: false, u: false, d: false, f: false }
+type Key = 'l' | 'r' | 'u' | 'd' | 'f' | 'tl' | 'tr'
+const EMPTY: Record<Key, boolean> = { l: false, r: false, u: false, d: false, f: false, tl: false, tr: false }
 
 export class Controls {
   private touch: Record<Key, boolean> = { ...EMPTY }
@@ -34,14 +34,16 @@ export class Controls {
 
   private recompute() {
     const next: Input = {
-      l: this.touch.l || this.keys.l ? 1 : 0,
-      r: this.touch.r || this.keys.r ? 1 : 0,
-      u: this.touch.u || this.keys.u ? 1 : 0,
-      d: this.touch.d || this.keys.d ? 1 : 0,
+      l: this.touch.l ? 1 : 0,
+      r: this.touch.r ? 1 : 0,
+      u: this.touch.u ? 1 : 0,
+      d: this.touch.d ? 1 : 0,
       f: this.touch.f || this.keys.f ? 1 : 0,
+      tl: this.keys.tl ? 1 : 0,
+      tr: this.keys.tr ? 1 : 0,
     }
     const c = this.current
-    if (next.l === c.l && next.r === c.r && next.u === c.u && next.d === c.d && next.f === c.f) return
+    if (next.l === c.l && next.r === c.r && next.u === c.u && next.d === c.d && next.f === c.f && next.tl === c.tl && next.tr === c.tr) return
     this.current = next
     this.onChange?.()
   }
@@ -142,22 +144,11 @@ export class Controls {
   private attachKeys() {
     const map = (code: string): Key | null => {
       switch (code) {
-        case 'ArrowLeft':
         case 'KeyA':
-          return 'l'
-        case 'ArrowRight':
+          return 'tl'
         case 'KeyD':
-          return 'r'
-        case 'ArrowUp':
-        case 'KeyW':
-          return 'u'
-        case 'ArrowDown':
-        case 'KeyS':
-          return 'd'
+          return 'tr'
         case 'Space':
-        case 'KeyJ':
-        case 'KeyK':
-        case 'KeyF':
           return 'f'
         default:
           return null
