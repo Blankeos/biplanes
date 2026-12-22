@@ -121,7 +121,7 @@ button:focus-visible {
   bottom: 0;
   z-index: 20;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 54px 14px max(14px, env(safe-area-inset-bottom, 0px));
   pointer-events: none;
@@ -162,6 +162,7 @@ button:focus-visible {
 .hint.err {
   color: #ff6b6b;
   margin-top: 10px;
+  min-height: 15px;
 }
 .waiting {
   font-size: 10px;
@@ -182,6 +183,9 @@ button:focus-visible {
   margin: 0 0 14px;
   text-shadow: 3px 3px 0 #101018;
 }
+#result-title {
+  min-height: 33px;
+}
 .win {
   color: var(--yellow);
 }
@@ -195,17 +199,28 @@ button:focus-visible {
   text-shadow: 2px 2px 0 #000;
 }
 .players {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 4px 10px;
-  margin: 8px 0 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  justify-items: center;
+  gap: 4px 12px;
+  width: fit-content;
+  margin: 8px auto 4px;
   font-size: 8px;
   line-height: 1.7;
 }
 .pilot {
   white-space: nowrap;
   text-shadow: 1px 1px 0 #000;
+}
+.pilot.off {
+  color: #45455f;
+  text-shadow: none;
+}
+.pilot.you {
+  text-decoration: underline;
+  text-decoration-color: var(--yellow);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
 }
 .count {
   font-size: 8px;
@@ -217,11 +232,18 @@ button:focus-visible {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
+  align-content: center;
   gap: 6px 14px;
+  min-height: 46px;
   font-size: 10px;
   line-height: 1.6;
-  margin: 0 0 16px;
+  margin: 0 0 10px;
   text-shadow: 2px 2px 0 #000;
+}
+#result-note {
+  min-height: 15px;
+  margin: 0 0 10px;
+  color: var(--yellow);
 }
 .sc {
   white-space: nowrap;
@@ -288,6 +310,13 @@ button:focus-visible {
 }
 
 /* ---- home / join ---- */
+#panel-home,
+#panel-join {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 270px;
+}
 .home-sub {
   font-size: 9px;
   line-height: 1.6;
@@ -342,6 +371,10 @@ button:focus-visible {
 #panel-join .btn-row {
   margin-top: 16px;
 }
+#join-hint {
+  min-height: 29px;
+  margin-top: 10px;
+}
 #result-home {
   margin-top: 10px;
 }
@@ -362,6 +395,7 @@ button:focus-visible {
 }
 .qr-wrap canvas {
   display: block;
+  aspect-ratio: 1;
   background: var(--cream);
   image-rendering: pixelated;
   box-shadow: 0 0 0 3px #101018;
@@ -391,7 +425,7 @@ button:focus-visible {
   letter-spacing: 3px;
 }
 .lobby-info .players {
-  justify-content: flex-start;
+  justify-items: start;
   margin: 8px 0 4px;
 }
 .lobby-info .status {
@@ -570,6 +604,7 @@ body.playing #controls {
   }
   #overlay {
     inset: 0;
+    align-items: center;
     padding: 10px;
   }
   body.overlay-on #overlay {
@@ -585,6 +620,10 @@ body.playing #controls {
   }
   .btn {
     height: 38px;
+  }
+  #panel-home,
+  #panel-join {
+    min-height: 230px;
   }
   .home-sub {
     margin-bottom: 12px;
@@ -663,11 +702,11 @@ body.playing #controls {
     align-items: center;
   }
   .panel-lobby {
-    padding-bottom: 8px;
+    padding-bottom: 6px;
   }
   .panel-lobby .kicker {
     grid-area: kicker;
-    margin-bottom: 10px;
+    margin-bottom: 8px;
   }
   .panel-lobby .lobby-grid {
     display: contents;
@@ -687,16 +726,55 @@ body.playing #controls {
   }
   .panel-lobby .btn-row {
     grid-area: actions;
-    margin-top: 10px;
+    margin-top: 8px;
   }
   .lobby-info .code {
     font-size: 20px;
+  }
+  #panel-pause {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-template-areas:
+      'kicker kicker'
+      'qr wait'
+      'qr code'
+      'qr home';
+    column-gap: 12px;
+    row-gap: 4px;
+    align-items: center;
+    justify-items: center;
+  }
+  #panel-pause .kicker {
+    grid-area: kicker;
+    margin-bottom: 8px;
+  }
+  #panel-pause .waiting {
+    grid-area: wait;
+    margin: 0;
+    align-self: end;
+  }
+  #panel-pause .qr-wrap.small {
+    grid-area: qr;
+    margin: 0;
+  }
+  #panel-pause .code-row {
+    grid-area: code;
+    margin: 0;
+  }
+  #panel-pause .home-btn {
+    grid-area: home;
+    margin: 0;
+    align-self: start;
   }
   .lobby-info .players {
     margin: 6px 0 2px;
   }
   .lobby-info .status {
     margin-top: 4px;
+  }
+  #panel-home,
+  #panel-join {
+    min-height: 206px;
   }
   .home-sub {
     margin-bottom: 12px;
