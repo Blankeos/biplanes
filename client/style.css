@@ -131,7 +131,7 @@ button:focus-visible {
   width: min(100%, 360px);
   max-height: 100%;
   overflow: auto;
-  padding: 16px 16px 18px;
+  padding: 14px 14px 16px;
   text-align: center;
   background: var(--panel);
   border: 4px solid var(--cream);
@@ -145,14 +145,14 @@ button:focus-visible {
   line-height: 1.5;
   letter-spacing: 1px;
   color: var(--yellow);
-  margin-bottom: 12px;
+  margin-bottom: 10px;
   text-shadow: 2px 2px 0 #000;
 }
 
 .qr-wrap {
   display: flex;
   justify-content: center;
-  margin: 0 0 12px;
+  margin: 0 0 10px;
 }
 .qr-wrap canvas {
   display: block;
@@ -169,7 +169,7 @@ button:focus-visible {
   align-items: center;
   justify-content: center;
   gap: 10px;
-  margin: 4px 0 12px;
+  margin: 2px 0 8px;
 }
 .label {
   font-size: 8px;
@@ -186,10 +186,46 @@ button:focus-visible {
   margin: 6px 0 16px;
 }
 
+.players {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px 10px;
+  margin: 6px 0 2px;
+  font-size: 8px;
+  line-height: 1.6;
+}
+.pilot {
+  white-space: nowrap;
+  text-shadow: 1px 1px 0 #000;
+}
+.count {
+  font-size: 8px;
+  color: var(--muted);
+  margin: 2px 0 10px;
+  letter-spacing: 1px;
+}
+.scores {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 14px;
+  font-size: 10px;
+  line-height: 1.6;
+  margin: 0 0 16px;
+  text-shadow: 2px 2px 0 #000;
+}
+.sc {
+  white-space: nowrap;
+}
+#panel-lobby .btn,
+#panel-wait .btn {
+  margin-bottom: 8px;
+}
 .waiting {
   font-size: 10px;
   line-height: 1.6;
-  margin-top: 12px;
+  margin-top: 8px;
   color: var(--cream);
 }
 .hint {
@@ -427,22 +463,32 @@ body.playing #controls {
   }
   #overlay .panel {
     width: min(100%, 380px);
-    padding: 12px 14px 14px;
+    padding: 10px 12px 12px;
   }
   .kicker {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .qr-wrap {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .code-row {
-    margin: 2px 0 8px;
+    margin: 0 0 6px;
   }
   .code {
     font-size: 16px;
   }
+  .players {
+    margin: 4px 0 2px;
+  }
+  .count {
+    margin: 2px 0 8px;
+  }
+  #panel-lobby .btn,
+  #panel-wait .btn {
+    margin-bottom: 6px;
+  }
   .waiting {
-    margin-top: 8px;
+    margin-top: 6px;
   }
   #controls {
     inset: 0;
@@ -468,19 +514,36 @@ body.playing #controls {
 
 @media (orientation: portrait) and (max-height: 700px) {
   .panel {
-    padding: 12px 12px 14px;
+    padding: 10px 10px 12px;
   }
-  #panel-lobby .hint {
+  #panel-lobby .hint,
+  #panel-lobby #share {
     display: none;
   }
   .kicker {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
   }
   .qr-wrap {
-    margin-bottom: 8px;
+    margin-bottom: 6px;
+  }
+  .code-row {
+    margin: 0 0 4px;
+  }
+  .players {
+    margin: 2px 0 2px;
+  }
+  .count {
+    margin: 0 0 6px;
+  }
+  .btn {
+    padding: 10px 12px;
+  }
+  #panel-lobby .btn,
+  #panel-wait .btn {
+    margin-bottom: 6px;
   }
   .waiting {
-    margin-top: 8px;
+    margin-top: 4px;
   }
   .hint {
     margin-top: 6px;

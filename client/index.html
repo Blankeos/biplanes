@@ -41,9 +41,19 @@
           <div class="kicker">SCAN TO JOIN</div>
           <div class="qr-wrap"><canvas id="qr"></canvas></div>
           <div class="code-row"><span class="label">ROOM</span><span id="code" class="code"></span></div>
+          <div class="players" id="lobby-players"></div>
+          <div class="count" id="lobby-count">1/4 PILOTS</div>
+          <button id="start" class="btn" type="button">START</button>
           <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
-          <div class="blink waiting">WAITING FOR PLAYER 2...</div>
-          <div class="hint">DIRECT P2P</div>
+          <div id="lobby-wait" class="waiting blink">WAITING FOR PLAYERS...</div>
+        </div>
+
+        <div id="panel-wait" class="panel" hidden>
+          <div class="kicker">WAITING FOR HOST</div>
+          <div id="wait-color" class="big win">YOU ARE BLUE</div>
+          <div class="players" id="wait-players"></div>
+          <div class="waiting blink">HOST WILL START THE DOGFIGHT...</div>
+          <div class="hint">FLY WITH THE PAD · HOLD FIRE TO SHOOT</div>
         </div>
 
         <div id="panel-connect" class="panel" hidden>
@@ -55,13 +65,13 @@
 
         <div id="panel-result" class="panel" hidden>
           <div id="result-title" class="big win">YOU WIN!</div>
-          <div id="result-score" class="score">5 - 2</div>
+          <div id="result-score" class="scores"></div>
           <div id="result-note" class="hint" hidden></div>
           <button id="rematch" class="btn" type="button">REMATCH</button>
         </div>
 
         <div id="panel-pause" class="panel" hidden>
-          <div class="kicker">OPPONENT LEFT</div>
+          <div class="kicker">PLAYER LEFT</div>
           <div class="blink waiting">WAITING FOR RECONNECT...</div>
           <div class="qr-wrap small"><canvas id="qr2"></canvas></div>
           <div class="code-row"><span class="label">ROOM</span><span id="code2" class="code"></span></div>

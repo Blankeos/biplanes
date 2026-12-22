@@ -8,13 +8,14 @@
 import Peer, { type DataConnection } from 'peerjs'
 import { Hub, type Sock } from '../server/hub'
 import { isHost, roomCode } from './room'
-import type { ClientMsg, ServerEvent, ServerMsg, Snapshot } from '../shared/protocol'
+import type { ClientMsg, ServerEvent, ServerMsg, Side, Snapshot } from '../shared/protocol'
 
 export interface NetHandlers {
   state(s: Snapshot): void
   event(e: ServerEvent): void
   err(msg: string): void
   status(online: boolean): void
+  you(side: Side): void
 }
 
 const PREFIX = 'biplanes-'
@@ -202,5 +203,6 @@ export class Net {
       this.h.state(msg.s)
     } else if (msg.t === 'ev') this.h.event(msg.e)
     else if (msg.t === 'err') this.h.err(msg.msg)
+    else if (msg.t === 'you') this.h.you(msg.side)
   }
 }

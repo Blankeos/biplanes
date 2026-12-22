@@ -1,9 +1,20 @@
-// BIPLANES: a 2-player peer-to-peer dogfight. One phone hosts (runs the game), the other joins by QR/link.
+// BIPLANES: up to 4-player peer-to-peer dogfight. One phone hosts (runs the game), the rest join by QR/link.
 import '@fontsource/press-start-2p/latin-400.css'
 import QRCode from 'qrcode'
-import type { ClientMsg, Phase, PlaneView, ServerEvent, Side, Snapshot } from '../shared/protocol'
-import { clonePlane, spawnPoint, stepPlane } from '../shared/physics'
-import { SIDE_COLORS } from './art'
+import {
+  MAX_PLAYERS,
+  PLAY,
+  WORLD,
+  type ClientMsg,
+  type Phase,
+  type PilotView,
+  type PlaneView,
+  type ServerEvent,
+  type Side,
+  type Snapshot,
+} from '../shared/protocol'
+import { PLAY_H, clonePlane, normAngle, stepPlane, torusDelta, wrapPoint, wrapX, wrapY } from '../shared/physics'
+import { SIDE_COLORS, SIDE_LIST } from './art'
 import { Sfx } from './audio'
 import { Fx } from './fx'
 import { Controls } from './input'
@@ -24,7 +35,7 @@ function deviceId() {
   return id
 }
 
-const localSide: Side = isHost ? 0 : 1
+let localSide: Side = isHost ? 0 : 1
 const canvas = $<HTMLCanvasElement>('game')
 const renderer = new Renderer(canvas)
 const fx = new Fx()
@@ -33,6 +44,7 @@ const controls = new Controls()
 
 const panels = {
   lobby: $<HTMLDivElement>('panel-lobby'),
+  wait: $<HTMLDivElement>('panel-wait'),
   connect: $<HTMLDivElement>('panel-connect'),
   result: $<HTMLDivElement>('panel-result'),
   pause: $<HTMLDivElement>('panel-pause'),
@@ -40,6 +52,7 @@ const panels = {
 const qr = $<HTMLCanvasElement>('qr')
 const qr2 = $<HTMLCanvasElement>('qr2')
 const shareBtn = $<HTMLButtonElement>('share')
+const startBtn = $<HTMLButtonElement>('start')
 const rematchBtn = $<HTMLButtonElement>('rematch')
 const muteBtn = $<HTMLButtonElement>('mute')
 const joinStatus = $<HTMLDivElement>('join-status')
@@ -47,6 +60,11 @@ const joinHint = $<HTMLDivElement>('join-hint')
 const resultTitle = $<HTMLDivElement>('result-title')
 const resultScore = $<HTMLDivElement>('result-score')
 const resultNote = $<HTMLDivElement>('result-note')
+const lobbyPlayers = $<HTMLDivElement>('lobby-players')
+const lobbyCount = $<HTMLDivElement>('lobby-count')
+const lobbyWait = $<HTMLDivElement>('lobby-wait')
+const waitColor = $<HTMLDivElement>('wait-color')
+const waitPlayers = $<HTMLDivElement>('wait-players')
 
 for (const el of [$('code'), $('code2'), $('join-code')]) el.textContent = roomCode
 
@@ -61,6 +79,9 @@ let errMsg = ''
 let lastPhase: Phase | null = null
 let joinedAt = performance.now()
 
+const connectedCount = (s: Snapshot) => s.connected.filter(Boolean).length
+const liveCount = (s: Snapshot) => SIDE_LIST.filter((i) => s.active[i] && s.connected[i]).length
+
 function onState(s: Snapshot) {
   const at = performance.now()
   snaps.push({ s, at })
@@ -73,21 +94,25 @@ function onState(s: Snapshot) {
 
   // local prediction for our own plane
   const own = s.planes[localSide]
-  if (s.phase !== 'play' || !own.alive) {
-    pred = clonePlane(own)
-  } else if (!pred || !pred.alive) {
+  if (!own || s.phase !== 'play' || !own.alive || !own.active) {
+    pred = own ? clonePlane(own) : null
+  } else if (!pred || !pred.alive || !pred.active) {
     pred = clonePlane(own)
   } else {
-    const err = Math.hypot(pred.x - own.x, pred.y - own.y)
-    if (err > 26) {
+    const d = torusDelta(pred.x, pred.y, own.x, own.y)
+    const err = Math.hypot(d.dx, d.dy)
+    const angErr = normAngle(own.angle - pred.angle)
+    if (err > 28 || Math.abs(angErr) > 1.4) {
       pred = clonePlane(own)
     } else {
-      pred.x += (own.x - pred.x) * 0.22
-      pred.y += (own.y - pred.y) * 0.22
+      pred.x = wrapX(pred.x + d.dx * 0.22)
+      pred.y = wrapY(pred.y + d.dy * 0.22)
       pred.vx += (own.vx - pred.vx) * 0.25
       pred.vy += (own.vy - pred.vy) * 0.25
+      pred.angle = normAngle(pred.angle + angErr * 0.22)
       pred.hp = own.hp
       pred.alive = own.alive
+      pred.active = own.active
       pred.invuln = own.invuln
       pred.respawn = own.respawn
       pred.fire = own.fire
@@ -109,8 +134,7 @@ function applyEvent(e: ServerEvent) {
   switch (e.t) {
     case 'shoot': {
       sfx.shoot()
-      const dir = latest?.planes[e.side]?.dir ?? (e.side === 0 ? 1 : -1)
-      fx.muzzle(e.x, e.y, dir, SIDE_COLORS[e.side].main)
+      fx.muzzle(e.x, e.y, e.angle, SIDE_COLORS[e.side].main)
       break
     }
     case 'hit':
@@ -125,10 +149,6 @@ function applyEvent(e: ServerEvent) {
       break
     case 'spawn':
       sfx.spawn()
-      {
-        const sp = spawnPoint(e.side)
-        fx.spawn(sp.x, sp.y)
-      }
       break
     case 'go':
       sfx.go()
@@ -149,6 +169,10 @@ const net = new Net({
   },
   status: (online) => {
     netOnline = online
+  },
+  you: (side) => {
+    localSide = side
+    pred = null
   },
 })
 if (!isHost) net.join(deviceId())
@@ -180,8 +204,11 @@ function qrSize(pause: boolean) {
   const h = innerHeight
   const portrait = h > w
   if (pause) return Math.round(Math.max(110, Math.min(w * 0.44, h * 0.26, 170)))
-  if (portrait) return Math.round(Math.max(130, Math.min(w * 0.52, h * 0.23, 210)))
-  return Math.round(Math.max(110, Math.min(w * 0.4, h * 0.36, 200)))
+  if (portrait) {
+    if (h <= 700) return Math.round(Math.max(100, Math.min(w * 0.5, 120)))
+    return Math.round(Math.max(130, Math.min(w * 0.52, h * 0.21, 200)))
+  }
+  return Math.round(Math.max(110, Math.min(w * 0.4, h * 0.33, 190)))
 }
 
 let qrToken = 0
@@ -207,6 +234,20 @@ async function drawQR(pause: boolean) {
 function setText(el: HTMLElement, text: string) {
   if (el.textContent !== text) el.textContent = text
 }
+function setHTML(el: HTMLElement, html: string) {
+  if (el.innerHTML !== html) el.innerHTML = html
+}
+
+function playersHTML(s: Snapshot): string {
+  const out: string[] = []
+  for (const side of SIDE_LIST) {
+    if (!s.connected[side]) continue
+    const c = SIDE_COLORS[side]
+    const you = side === localSide ? ' (YOU)' : ''
+    out.push(`<span class="pilot" style="color:${c.light}">${c.name}${you}</span>`)
+  }
+  return out.join('')
+}
 
 let currentPanel: keyof typeof panels | null = null
 function showPanel(name: keyof typeof panels | null) {
@@ -223,15 +264,32 @@ function updateOverlay(now: number) {
   let panel: keyof typeof panels | null = null
   if (isHost) {
     if (!s || s.phase === 'wait') panel = 'lobby'
-    else if (s.phase === 'over' && s.connected[1]) panel = 'result'
-    else if (s.phase === 'over' && !s.connected[1]) panel = 'pause'
-    else if (!s.connected[1]) panel = 'pause'
+    else if (s.phase === 'over' && connectedCount(s) >= 2) panel = 'result'
+    else if (s.phase === 'over') panel = 'pause'
+    else if (liveCount(s) < 2) panel = 'pause'
   } else {
     if (!netOnline || !s) panel = 'connect'
+    else if (s.phase === 'wait') panel = 'wait'
     else if (s.phase === 'over') panel = 'result'
-    else if (s.phase === 'wait') panel = 'connect'
   }
   showPanel(panel)
+
+  if (panel === 'lobby' && s) {
+    const n = connectedCount(s)
+    setHTML(lobbyPlayers, playersHTML(s))
+    setText(lobbyCount, `${n}/${MAX_PLAYERS} PILOTS`)
+    startBtn.disabled = n < 2
+    setText(startBtn, n < 2 ? 'NEED 2+ PILOTS' : 'START')
+    setText(lobbyWait, n < 2 ? 'WAITING FOR PLAYERS...' : 'READY WHEN YOU ARE')
+    lobbyWait.classList.toggle('blink', n < 2)
+  }
+
+  if (panel === 'wait' && s) {
+    const c = SIDE_COLORS[localSide]
+    setText(waitColor, `YOU ARE ${c.name}`)
+    waitColor.style.color = c.light
+    setHTML(waitPlayers, playersHTML(s))
+  }
 
   if (panel === 'connect') {
     const full = errMsg === 'ROOM FULL'
@@ -241,17 +299,30 @@ function updateOverlay(now: number) {
     if (slow) joinHint.innerHTML = 'CANT REACH HOST.<br>SAME WIFI, THEN REOPEN THE LINK.'
   }
 
-  if (panel === 'result' && s) {
+  if (panel === 'result' && s && s.winner !== null) {
     const win = s.winner === localSide
-    setText(resultTitle, win ? 'YOU WIN!' : 'YOU LOSE')
+    setText(resultTitle, win ? 'YOU WIN!' : `${SIDE_COLORS[s.winner].name} WINS!`)
     resultTitle.className = `big ${win ? 'win' : 'lose'}`
-    setText(resultScore, `${s.scores[0]} - ${s.scores[1]}`)
-    const myReady = s.ready[localSide]
-    const otherReady = s.ready[1 - localSide]
-    rematchBtn.disabled = myReady || !s.connected[1]
-    setText(rematchBtn, myReady ? (isHost ? 'WAITING FOR P2...' : 'WAITING FOR P1...') : otherReady ? 'REMATCH!' : 'REMATCH')
-    resultNote.hidden = !(otherReady && !myReady)
-    if (otherReady && !myReady) resultNote.textContent = 'P2 IS READY!'
+    const scores: string[] = []
+    for (const side of SIDE_LIST) {
+      if (!s.planes[side]?.active) continue
+      const c = SIDE_COLORS[side]
+      scores.push(`<span class="sc" style="color:${c.light}">${c.name} ${s.scores[side] ?? 0}</span>`)
+    }
+    setHTML(resultScore, scores.join(''))
+    if (isHost) {
+      const ready = SIDE_LIST.filter((side) => side !== 0 && s.connected[side] && s.ready[side]).map((side) => SIDE_COLORS[side].name)
+      rematchBtn.disabled = connectedCount(s) < 2
+      setText(rematchBtn, 'REMATCH')
+      resultNote.hidden = ready.length === 0
+      if (ready.length) resultNote.textContent = `${ready.join(' + ')} READY!`
+    } else {
+      const myReady = !!s.ready[localSide]
+      rematchBtn.disabled = myReady
+      setText(rematchBtn, myReady ? 'WAITING FOR HOST...' : 'REMATCH')
+      resultNote.hidden = !myReady
+      if (myReady) resultNote.textContent = 'WAITING FOR HOST...'
+    }
   }
 }
 
@@ -284,9 +355,7 @@ shareBtn.addEventListener('click', async () => {
     try {
       await nav.share({ title: 'BIPLANES', text: 'Join my dogfight!', url })
       return
-    } catch {
-      /* cancelled: fall through to copy */
-    }
+    } catch {}
   }
   try {
     await navigator.clipboard.writeText(url)
@@ -298,10 +367,18 @@ shareBtn.addEventListener('click', async () => {
   }
 })
 
+startBtn.addEventListener('click', () => {
+  sfx.unlock()
+  sfx.ui()
+  if (!startBtn.disabled) net.send({ t: 'start' })
+})
+
 rematchBtn.addEventListener('click', () => {
   sfx.unlock()
   sfx.ui()
-  net.send({ t: 'ready', on: true })
+  if (rematchBtn.disabled) return
+  if (isHost) net.send({ t: 'start' })
+  else net.send({ t: 'ready', on: true })
 })
 
 // unlock audio on the first touch / key
@@ -327,6 +404,7 @@ function tickInput(now: number) {
   const s = latest
   if (!s) return
   if (s.phase !== 'count' && s.phase !== 'play') return
+  if (!s.active[localSide]) return
   if (!isHost && !netOnline) return
   const inp = controls.get()
   const key = `${inp.l}${inp.r}${inp.u}${inp.d}${inp.f}`
@@ -339,6 +417,15 @@ function tickInput(now: number) {
 }
 
 // ---- frame ----
+
+function lerpWrap(a: number, b: number, t: number, span: number, min: number): number {
+  let d = b - a
+  if (d > span / 2) d -= span
+  else if (d < -span / 2) d += span
+  let v = a + d * t
+  v = ((v - min) % span + span) % span
+  return v + min
+}
 
 function buildView(now: number): ViewState | null {
   const s = latest
@@ -363,35 +450,42 @@ function buildView(now: number): ViewState | null {
   const sa = a.s
   const sb = b?.s ?? null
 
-  const planes: [PlaneView, PlaneView] = [clonePlane(sa.planes[0]), clonePlane(sa.planes[1])]
-  for (const side of [0, 1] as const) {
-    const pa = sa.planes[side]
+  const planes: PlaneView[] = []
+  for (let side = 0; side < MAX_PLAYERS; side++) {
+    const pa = sa.planes[side]!
     const pb = sb?.planes[side]
+    if (!pa.active) {
+      planes.push(clonePlane(pa))
+      continue
+    }
     if (pb) {
       if (pa.alive && pb.alive) {
-        const x = pa.x + (pb.x - pa.x) * t
-        const y = pa.y + (pb.y - pa.y) * t
+        const x = lerpWrap(pa.x, pb.x, t, WORLD.w, 0)
+        const y = lerpWrap(pa.y, pb.y, t, PLAY_H, PLAY.y0)
         const vx = pa.vx + (pb.vx - pa.vx) * t
         const vy = pa.vy + (pb.vy - pa.vy) * t
-        planes[side] = { ...pb, x, y, vx, vy }
+        const angle = normAngle(pa.angle + normAngle(pb.angle - pa.angle) * t)
+        planes.push({ ...pb, x, y, vx, vy, angle })
       } else {
-        planes[side] = clonePlane(pb)
+        planes.push(clonePlane(pb))
       }
     } else {
       const p = clonePlane(pa)
       if (p.alive) {
         p.x += p.vx * extra
         p.y += p.vy * extra
+        wrapPoint(p)
       }
-      planes[side] = p
+      planes.push(p)
     }
   }
 
   // own plane: predicted locally so controls feel instant
-  if ((s.phase === 'play' || s.phase === 'count') && pred && pred.alive && planes[localSide].alive) {
+  const ownLatest = s.planes[localSide]
+  if ((s.phase === 'play' || s.phase === 'count') && s.active[localSide] && pred && pred.alive && ownLatest?.alive && planes[localSide]?.alive) {
     const own = clonePlane(pred)
-    own.hp = s.planes[localSide].hp
-    own.invuln = s.planes[localSide].invuln
+    own.hp = ownLatest.hp
+    own.invuln = ownLatest.invuln
     planes[localSide] = own
   }
 
@@ -400,11 +494,44 @@ function buildView(now: number): ViewState | null {
     const old = new Map(sa.bullets.map((x) => [x.id, x]))
     for (const bb of sb.bullets) {
       const ba = old.get(bb.id)
-      if (ba) bullets.push({ ...bb, x: ba.x + (bb.x - ba.x) * t, y: ba.y + (bb.y - ba.y) * t })
-      else bullets.push({ ...bb })
+      if (ba) {
+        bullets.push({
+          ...bb,
+          x: lerpWrap(ba.x, bb.x, t, WORLD.w, 0),
+          y: lerpWrap(ba.y, bb.y, t, PLAY_H, PLAY.y0),
+        })
+      } else bullets.push({ ...bb })
     }
   } else {
-    for (const ba of sa.bullets) bullets.push({ ...ba, x: ba.x + ba.vx * extra, y: ba.y + ba.vy * extra })
+    for (const ba of sa.bullets) {
+      const bb = { ...ba }
+      bb.x += bb.vx * extra
+      bb.y += bb.vy * extra
+      wrapPoint(bb)
+      bullets.push(bb)
+    }
+  }
+
+  const pilots: PilotView[] = []
+  if (sb) {
+    const old = new Map(sa.pilots.map((p) => [p.id, p]))
+    for (const pb of sb.pilots) {
+      const pa = old.get(pb.id)
+      if (pa) {
+        pilots.push({
+          ...pb,
+          x: lerpWrap(pa.x, pb.x, t, WORLD.w, 0),
+          y: pa.y + (pb.y - pa.y) * t,
+        })
+      } else pilots.push({ ...pb })
+    }
+  } else {
+    for (const pa of sa.pilots) {
+      const pp = { ...pa }
+      pp.x = wrapX(pp.x + pp.vx * extra)
+      pp.y += pp.vy * extra
+      pilots.push(pp)
+    }
   }
 
   return {
@@ -412,9 +539,11 @@ function buildView(now: number): ViewState | null {
     count: s.count,
     planes,
     bullets,
+    pilots,
     scores: s.scores,
     winner: s.winner,
     connected: s.connected,
+    active: s.active,
   }
 }
 
@@ -425,10 +554,10 @@ let lastPlaying = false
 function syncAudio() {
   const s = latest
   const phase = s?.phase
-  if (phase === 'play') {
+  if (phase === 'play' && s) {
     sfx.startMusic()
-    const own = s!.planes[localSide]
-    const alive = own.alive && (pred ? pred.alive : true)
+    const own = s.planes[localSide]
+    const alive = !!own && own.active && own.alive && (pred ? pred.alive : true)
     const speed = pred && pred.alive ? Math.hypot(pred.vx, pred.vy) : 0
     sfx.engine(alive, speed)
   } else {
@@ -447,17 +576,26 @@ function frame(now: number) {
 
   tickInput(now)
 
-  if (latest && latest.phase === 'play' && pred && pred.alive) {
+  if (latest && latest.phase === 'play' && latest.active[localSide] && pred && pred.alive && (isHost || netOnline)) {
     stepPlane(pred, controls.get(), dt)
   }
   fx.update(dt)
-  syncAudio()
 
   const view = buildView(now)
+  if (view) {
+    const planes = view.planes.map((p, i) => ({ ...p, side: i as Side }))
+    fx.emitTrails(dt, planes)
+  }
+  syncAudio()
+
   renderer.draw(view, localSide, now / 1000, fx)
 
   updateOverlay(now)
-  const playing = !!latest && (latest.phase === 'play' || latest.phase === 'count') && (isHost ? latest.connected[1] : netOnline)
+  const playing =
+    !!latest &&
+    (latest.phase === 'play' || latest.phase === 'count') &&
+    !!latest.active[localSide] &&
+    (isHost ? liveCount(latest) >= 2 : netOnline)
   if (playing !== lastPlaying) {
     lastPlaying = playing
     document.body.classList.toggle('playing', playing)
