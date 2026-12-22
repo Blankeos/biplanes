@@ -1,7 +1,7 @@
 // Canvas renderer: everything is drawn on a 256x192 pixel grid and scaled up with image-rendering: pixelated.
-import { HUD_H, WORLD, type BulletView, type Phase, type PilotView, type PlaneView, type Side } from '../shared/protocol'
+import { GROUND_Y, HUD_H, WORLD, type BulletView, type Phase, type PilotView, type PlaneView, type Side } from '../shared/protocol'
 import { SPAWNS } from '../shared/physics'
-import { SIDE_COLORS, SIDE_LIST, bgImage, drawHeart, drawMiniPlane, drawPilot, drawPlane, PAL } from './art'
+import { HOUSE_SIZE, SIDE_COLORS, SIDE_LIST, bgImage, cloudsImage, drawHeart, drawHouse, drawMiniPlane, drawPilot, drawPlane, PAL } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
 
@@ -20,6 +20,16 @@ export interface ViewState {
 const W = WORLD.w
 const H = WORLD.h
 
+// Cloud sprites cut from the background sheet; each drifts at its own speed and wraps around.
+const CLOUDS = [
+  { sx: 21, sy: 35, w: 46, h: 18, speed: 5.0 },
+  { sx: 112, sy: 43, w: 31, h: 12, speed: 2.4 },
+  { sx: 162, sy: 73, w: 52, h: 20, speed: 6.5 },
+  { sx: 62, sy: 83, w: 42, h: 16, speed: 4.2 },
+  { sx: 9, sy: 112, w: 33, h: 13, speed: 2.0 },
+  { sx: 115, sy: 114, w: 40, h: 15, speed: 3.8 },
+]
+
 /** Draw left/right wrapped copies when a sprite sits near a side edge, so wrapping looks continuous. */
 function wrapOffsets(x: number): number[] {
   const xs = [0]
@@ -28,8 +38,29 @@ function wrapOffsets(x: number): number[] {
   return xs
 }
 
+interface Bird {
+  x: number
+  y: number
+  vx: number
+  vy: number
+  phase: number
+}
+
+const BIRD_UP = ['#...#', '.#.#.', '..#..']
+const BIRD_DOWN = ['..#..', '.#.#.', '#...#']
+
 export class Renderer {
-  constructor(private canvas: HTMLCanvasElement) {}
+  private houses: { x: number; variant: number }[] = []
+  private birds: Bird[] = []
+  private flockTimer = 5
+  private lastT = 0
+
+  constructor(private canvas: HTMLCanvasElement) {
+    // A few random farmhouses along the horizon, like the original BT Biplanes.
+    const left = [8, 32, 56].sort(() => Math.random() - 0.5).slice(0, 2)
+    const right = [202, 226].sort(() => Math.random() - 0.5).slice(0, 1)
+    this.houses = [...left, ...right].map((x) => ({ x, variant: Math.floor(Math.random() * 4) }))
+  }
 
   private ctx() {
     const ctx = this.canvas.getContext('2d')
@@ -37,16 +68,107 @@ export class Renderer {
     return ctx
   }
 
+  private drawClouds(ctx: CanvasRenderingContext2D, time: number) {
+    if (!cloudsImage.complete || !cloudsImage.naturalWidth) return
+    for (const cl of CLOUDS) {
+      const span = W + cl.w
+      const x = ((((cl.sx + cl.w + time * cl.speed) % span) + span) % span) - cl.w
+      ctx.drawImage(cloudsImage, cl.sx, cl.sy, cl.w, cl.h, Math.round(x), cl.sy, cl.w, cl.h)
+    }
+  }
+
+  /** The windsock flag (the pole is baked into the background) flutters in the breeze. */
+  private drawFlag(ctx: CanvasRenderingContext2D, time: number) {
+    for (let k = 0; k < 9; k++) {
+      const wave = Math.round(Math.sin(time * 9 - k * 0.9))
+      ctx.fillStyle = k < 3 || k >= 6 ? '#f87838' : '#fcfcfc'
+      ctx.fillRect(180 + k, 155 + wave, 1, 2)
+    }
+  }
+
+  private drawHouses(ctx: CanvasRenderingContext2D, time: number) {
+    for (const h of this.houses) {
+      const top = drawHouse(ctx, h.variant, h.x, GROUND_Y)
+      // chimney smoke drifting up from the cottage and the farmhouse
+      if (h.variant === 0 || h.variant === 2) {
+        const w = HOUSE_SIZE[h.variant]!.w
+        const cx = h.x + w - 6
+        for (let k = 0; k < 3; k++) {
+          const ph = (time * 0.28 + k / 3) % 1
+          ctx.save()
+          ctx.globalAlpha = Math.max(0, 1 - ph) * 0.65
+          ctx.fillStyle = '#d8d8e4'
+          const px = cx + Math.sin(ph * 6 + k) * 2 + ph * 3
+          const py = top - 1 - ph * 11
+          ctx.fillRect(Math.round(px), Math.round(py), 2, 2)
+          ctx.restore()
+        }
+      }
+    }
+  }
+
+  private updateBirds(dt: number, time: number) {
+    if (!this.birds.length) {
+      this.flockTimer -= dt
+      if (this.flockTimer <= 0) {
+        const dir = Math.random() < 0.5 ? 1 : -1
+        const n = 2 + Math.floor(Math.random() * 3)
+        const baseY = 38 + Math.random() * 76
+        const speed = 20 + Math.random() * 12
+        for (let i = 0; i < n; i++) {
+          const row = Math.ceil(i / 2) * 5 * (i % 2 ? 1 : -1)
+          this.birds.push({
+            x: (dir > 0 ? -12 : W + 12) - dir * (i * 7),
+            y: baseY + (i === 0 ? 0 : row),
+            vx: dir * speed,
+            vy: 0,
+            phase: i * 0.45 + Math.random(),
+          })
+        }
+        this.flockTimer = 11 + Math.random() * 12
+      }
+    } else {
+      for (const b of this.birds) {
+        b.x += b.vx * dt
+        b.y += Math.sin(time * 2.2 + b.phase) * 5 * dt
+      }
+      this.birds = this.birds.filter((b) => b.x > -20 && b.x < W + 20)
+    }
+  }
+
+  private drawBirds(ctx: CanvasRenderingContext2D, time: number) {
+    for (const b of this.birds) {
+      const frame = Math.floor(time * 7 + b.phase) % 2 === 0 ? BIRD_UP : BIRD_DOWN
+      ctx.fillStyle = '#101018'
+      const bx = Math.round(b.x)
+      const by = Math.round(b.y)
+      for (let r = 0; r < frame.length; r++) {
+        const row = frame[r]!
+        for (let c = 0; c < row.length; c++) {
+          if (row[c] === '#') ctx.fillRect(bx - 2 + c, by - 1 + r, 1, 1)
+        }
+      }
+    }
+  }
+
   draw(view: ViewState | null, localSide: Side, time: number, fx: Fx) {
     const ctx = this.ctx()
     if (!ctx) return
     ctx.imageSmoothingEnabled = false
+
+    const dt = Math.max(0, Math.min(0.1, time - this.lastT))
+    this.lastT = time
+    this.updateBirds(dt, time)
 
     if (bgImage.complete && bgImage.naturalWidth) ctx.drawImage(bgImage, 0, 0)
     else {
       ctx.fillStyle = PAL.sky
       ctx.fillRect(0, 0, W, H)
     }
+    this.drawFlag(ctx, time)
+    this.drawHouses(ctx, time)
+    this.drawClouds(ctx, time)
+    this.drawBirds(ctx, time)
 
     if (!view || view.phase === 'wait') {
       this.drawTitle(ctx, time)
@@ -164,10 +286,10 @@ export class Renderer {
         ctx.fillStyle = PAL.yellow
         ctx.fillRect(x0 + 1, 0, x1 - x0 - 2, 2)
       }
-      const start = x0 + Math.max(2, Math.round((slotW - 59) / 2))
+      const start = x0 + Math.max(2, Math.round((slotW - 58) / 2))
       drawMiniPlane(ctx, start, 8, side)
       for (let k = 0; k < 3; k++) drawHeart(ctx, start + 21 + k * 9, 9, k < p.hp)
-      drawText(ctx, `${view.scores[side] ?? 0}`, start + 49, 5, { scale: 2, color: PAL.cream })
+      drawText(ctx, `${view.scores[side] ?? 0}`, start + 48, 5, { scale: 2, color: PAL.cream })
     })
 
     if (!view.active[localSide] && (view.phase === 'play' || view.phase === 'count')) {

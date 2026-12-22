@@ -4,6 +4,10 @@ import type { PilotView, Side } from '../shared/protocol'
 import planesUrl from './sprites-planes.png'
 import pilotUrl from './sprites-pilot.png'
 import bgUrl from './background.png'
+import cloudsUrl from './clouds.png'
+import hudUrl from './sprites-hud.png'
+import housesUrl from './sprites-houses.png'
+import pilotLandUrl from './sprites-pilot-land.png'
 
 export const PAL = {
   sky: '#5c94fc',
@@ -44,31 +48,52 @@ function loadImg(src: string): Promise<HTMLImageElement> {
 const planesImg = loadImg(planesUrl)
 const pilotImg = loadImg(pilotUrl)
 const bgImg = loadImg(bgUrl)
+const cloudsImg = loadImg(cloudsUrl)
+const hudImg = loadImg(hudUrl)
+const housesImg = loadImg(housesUrl)
+const landImg = loadImg(pilotLandUrl)
 
 export const bgImage = new Image()
 bgImage.src = bgUrl
 
+export const cloudsImage = new Image()
+cloudsImage.src = cloudsUrl
+
 const planeSprites: HTMLCanvasElement[] = []
 const pilotSprites: HTMLCanvasElement[][] = []
+const hudSprites: HTMLCanvasElement[] = []
+const landSprites: HTMLCanvasElement[] = []
+const houseSprites: HTMLCanvasElement[] = []
+const HOUSE_BOUNDS = [
+  [7, 9, 18, 14],
+  [6, 9, 20, 13],
+  [7, 9, 18, 14],
+  [7, 10, 18, 11],
+] as const
+export const HOUSE_SIZE = HOUSE_BOUNDS.map((b) => ({ w: b[2], h: b[3] }))
 
 function hexRgb(hex: string): [number, number, number] {
   return [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
 }
 
-function cellCanvas(img: HTMLImageElement, sx: number, sy: number): HTMLCanvasElement | null {
+function cropCanvas(img: HTMLImageElement, sx: number, sy: number, sw: number, sh: number): HTMLCanvasElement | null {
   if (!img.naturalWidth) return null
   const c = document.createElement('canvas')
-  c.width = 32
-  c.height = 32
+  c.width = sw
+  c.height = sh
   const ctx = c.getContext('2d')!
   ctx.imageSmoothingEnabled = false
-  ctx.drawImage(img, sx, sy, 32, 32, 0, 0, 32, 32)
+  ctx.drawImage(img, sx, sy, sw, sh, 0, 0, sw, sh)
   return c
+}
+
+function cellCanvas(img: HTMLImageElement, sx: number, sy: number): HTMLCanvasElement | null {
+  return cropCanvas(img, sx, sy, 32, 32)
 }
 
 function keyMagenta(c: HTMLCanvasElement) {
   const ctx = c.getContext('2d')!
-  const d = ctx.getImageData(0, 0, 32, 32)
+  const d = ctx.getImageData(0, 0, c.width, c.height)
   const a = d.data
   for (let i = 0; i < a.length; i += 4) {
     const r = a[i]!
@@ -83,7 +108,7 @@ function keyMagenta(c: HTMLCanvasElement) {
 /** Swap the red outfit accent in the pilot sheet for this side's colour (bright + dark shades). */
 function recolorPilot(c: HTMLCanvasElement, side: Side) {
   const ctx = c.getContext('2d')!
-  const d = ctx.getImageData(0, 0, 32, 32)
+  const d = ctx.getImageData(0, 0, c.width, c.height)
   const a = d.data
   const main = hexRgb(SIDE_COLORS[side].main)
   const dark = hexRgb(SIDE_COLORS[side].dark)
@@ -105,6 +130,9 @@ function recolorPilot(c: HTMLCanvasElement, side: Side) {
 function buildSprites() {
   const pimg = planesImgRef
   const iimg = pilotImgRef
+  const himg = hudImgRef
+  const oimg = housesImgRef
+  const limg = landImgRef
   for (const side of SIDE_LIST) {
     const sx = (side % 2) * 32
     const sy = side >= 2 ? 32 : 0
@@ -112,6 +140,19 @@ function buildSprites() {
     if (pc) {
       keyMagenta(pc)
       planeSprites[side] = pc
+    }
+    // HUD icon: 19x10 crop from the 32x32 cell
+    const hc = cropCanvas(himg, sx + 6, sy + 11, 19, 10)
+    if (hc) {
+      keyMagenta(hc)
+      hudSprites[side] = hc
+    }
+    // landing pilot + collapsed chute: 20x9 crop from the single 64x64 sheet
+    const lc = cropCanvas(limg, 22, 29, 20, 9)
+    if (lc) {
+      keyMagenta(lc)
+      recolorPilot(lc, side)
+      landSprites[side] = lc
     }
     // pilot cells: standing, falling, open chute, popped chute
     const cells = [
@@ -131,15 +172,29 @@ function buildSprites() {
     }
     pilotSprites[side] = row
   }
+  for (let i = 0; i < 4; i++) {
+    const b = HOUSE_BOUNDS[i]!
+    const hc = cropCanvas(oimg, (i % 2) * 32 + b[0], (i >= 2 ? 32 : 0) + b[1], b[2], b[3])
+    if (hc) {
+      keyMagenta(hc)
+      houseSprites[i] = hc
+    }
+  }
 }
 
 let planesImgRef: HTMLImageElement
 let pilotImgRef: HTMLImageElement
+let hudImgRef: HTMLImageElement
+let housesImgRef: HTMLImageElement
+let landImgRef: HTMLImageElement
 
-export const artReady: Promise<void> = Promise.all([planesImg, pilotImg, bgImg])
-  .then(([p, i]) => {
+export const artReady: Promise<void> = Promise.all([planesImg, pilotImg, bgImg, cloudsImg, hudImg, housesImg, landImg])
+  .then(([p, i, , , h, o, l]) => {
     planesImgRef = p
     pilotImgRef = i
+    hudImgRef = h
+    housesImgRef = o
+    landImgRef = l
     buildSprites()
   })
   .catch(() => {})
@@ -186,21 +241,18 @@ export function drawHeart(ctx: CanvasRenderingContext2D, x: number, y: number, f
 }
 
 export function drawMiniPlane(ctx: CanvasRenderingContext2D, x: number, y: number, side: Side) {
-  const c = SIDE_COLORS[side]
-  ctx.fillStyle = PAL.black
-  ctx.fillRect(x + 1, y - 1, 17, 10)
-  ctx.fillStyle = PAL.cream
-  ctx.fillRect(x + 3, y, 12, 2)
-  ctx.fillRect(x + 4, y + 6, 12, 2)
-  ctx.fillRect(x + 5, y + 2, 1, 4)
-  ctx.fillRect(x + 12, y + 2, 1, 4)
-  ctx.fillStyle = c.main
-  ctx.fillRect(x + 1, y + 3, 16, 3)
-  ctx.fillStyle = c.dark
-  ctx.fillRect(x + 1, y + 5, 16, 1)
-  ctx.fillRect(x, y + 1, 2, 4)
-  ctx.fillStyle = PAL.yellow
-  ctx.fillRect(x + 17, y + 1, 1, 6)
+  const sp = hudSprites[side]
+  if (!sp) return
+  ctx.drawImage(sp, Math.round(x), Math.round(y))
+}
+
+/** Draw one of the four horizon houses with its base at `baseY`; returns its top y. */
+export function drawHouse(ctx: CanvasRenderingContext2D, variant: number, x: number, baseY: number): number {
+  const sp = houseSprites[variant % 4]
+  if (!sp) return baseY
+  const top = Math.round(baseY) - sp.height
+  ctx.drawImage(sp, Math.round(x), top)
+  return top
 }
 
 // Bottom row of each 32x32 pilot cell (feet / anchor point) and the pose index in the sheet.
@@ -209,9 +261,15 @@ const PILOT_BOTTOM = [23, 22, 29, 27] as const
 
 /** The little pilot: flailing, swaying under a chute, popped chute, or standing after landing. */
 export function drawPilot(ctx: CanvasRenderingContext2D, p: PilotView, _time: number) {
+  if (p.landed) {
+    const land = landSprites[p.side]
+    if (!land) return
+    ctx.drawImage(land, Math.round(p.x) - 10, Math.round(p.y) - 9)
+    return
+  }
   const sideSprites = pilotSprites[p.side]
   if (!sideSprites) return
-  const pose = p.landed ? PILOT_POSE.standing : p.popped ? PILOT_POSE.popped : p.chute ? PILOT_POSE.chute : PILOT_POSE.falling
+  const pose = p.popped ? PILOT_POSE.popped : p.chute ? PILOT_POSE.chute : PILOT_POSE.falling
   const sp = sideSprites[pose]
   if (!sp) return
   ctx.drawImage(sp, Math.round(p.x) - 16, Math.round(p.y) - PILOT_BOTTOM[pose]!)
