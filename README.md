@@ -1,14 +1,20 @@
 # BIPLANES
 
-An 8-bit two-player biplane dogfight that runs in the phone browser. No install, no accounts, no server game state: one phone hosts the match and the other joins over a direct WebRTC data channel. PeerJS's public broker only does the handshake (and Google STUN helps phones find each other); there is no TURN relay and no game server — if the phones can't reach each other directly, they can't play.
+An 8-bit **2-4 player** biplane dogfight that runs in the phone browser. No install, no accounts, no server game state: one phone hosts the match and the other phones join over direct WebRTC data channels. PeerJS's public broker only does the handshake (and Google STUN helps phones find each other); there is no TURN relay and no game server — if the phones can't reach each other directly, they can't play.
 
-- **Fly:** drag the left pad (or arrows / WASD on a keyboard).
-- **Shoot:** hold FIRE (or Space / J).
-- **Rules:** 3 hits downs a plane, first to 5 kills wins. Downed planes respawn with a short shield.
+Inspired by **Bluetooth Biplanes** (Morpheme, 2004): top-down flight physics in a sideways-view arena.
 
 ## Play
 
-Open the live URL on one phone, scan the QR with the other (or tap SHARE LINK). Same Wi-Fi is the most reliable path (no NAT in the way); across networks it works only when direct hole-punching succeeds.
+Open the live URL on one phone (RED, the host), then scan the QR with up to 3 more phones (BLUE / GREEN / PURPLE) — or tap SHARE LINK. The host taps **START** once at least 2 pilots are in.
+
+- **Fly:** drag the left pad (or arrows / WASD). The plane always flies forward and turns toward the pad direction — hold a direction to loop and paint a smoke ring.
+- **Shoot:** hold FIRE (or Space / J).
+- **Wrap:** fly, drift or shoot off any edge of the arena and you come back on the opposite side.
+- **Rules:** 3 hits downs a plane; the pilot bails out and parachutes down to the ground. First to **5 kills** wins. Downed planes respawn with a short shield.
+- **Mid-match joins** watch as spectators until the next round. If a pilot drops, a 2-player duel pauses until they reconnect; with 3-4 pilots the rest of the dogfight carries on.
+
+Same Wi-Fi is the most reliable path (no NAT in the way); across networks it works only when direct hole-punching succeeds.
 
 ## Run it locally
 
@@ -37,8 +43,9 @@ bun run typecheck
 ## How it works
 
 - `client/room.ts`: a bare URL creates a 4-letter room code and becomes the host; `?r=CODE` joins it.
-- `client/net.ts`: host claims `new Peer('biplanes-CODE')`, guest connects to it. Data flows phone-to-phone after the handshake.
-- `server/game.ts`: authoritative simulation (planes, bullets, hits, rounds) running in the host's tab. `shared/physics.ts` is the same movement code used by the client for instant local prediction.
-- `server/hub.ts`: wires the host loopback and guest socket to the game; 30 Hz snapshots, event messages for sounds/particles, ping-based liveness.
+- `client/net.ts`: host claims `new Peer('biplanes-CODE')` and accepts up to three guests. `PEER_OPTS` overrides PeerJS's default ICE config to drop its TURN relay fallback (STUN only). Data flows phone-to-phone after the handshake.
+- `server/game.ts`: authoritative simulation (4 planes, bullets, hits, pilots, scoring) running in the host's tab. `shared/physics.ts` is the same angle-based flight and wrapping code used by the client for instant local prediction.
+- `server/hub.ts`: wires the host loopback and up to three guest sockets to the game, assigns sides (with a `you` message), broadcasts 30 Hz snapshots + one-shot events, and drops silent guests via a 500ms ping / 2.5s timeout.
 - `client/audio.ts`: all sounds and the battle loop are synthesized with WebAudio square/triangle/noise waves. No audio files.
-- `client/render.ts` + `client/art.ts` + `client/font.ts`: 256x192 pixel canvas scaled with `image-rendering: pixelated`, hand-drawn sprite maps and a 5x7 bitmap font.
+- `client/render.ts` + `client/art.ts` + `client/font.ts`: 256x192 pixel canvas scaled with `image-rendering: pixelated`, hand-drawn sprite maps (rotated to 32 headings), parachuting pilots and a 5x7 bitmap font.
+- `client/fx.ts`: big red pixel fireballs, embers, smoke trails (denser in tight turns) and screen flash/shake.
