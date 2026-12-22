@@ -13,7 +13,7 @@ import {
   type Side,
   type Snapshot,
 } from '../shared/protocol'
-import { PLAY_H, clonePlane, normAngle, stepPlane, torusDelta, wrapPoint, wrapX, wrapY } from '../shared/physics'
+import { clonePlane, normAngle, stepPlane, torusDelta, wrapPoint, wrapX } from '../shared/physics'
 import { SIDE_COLORS, SIDE_LIST } from './art'
 import { Sfx } from './audio'
 import { Fx } from './fx'
@@ -106,7 +106,7 @@ function onState(s: Snapshot) {
       pred = clonePlane(own)
     } else {
       pred.x = wrapX(pred.x + d.dx * 0.22)
-      pred.y = wrapY(pred.y + d.dy * 0.22)
+      pred.y += d.dy * 0.22
       pred.vx += (own.vx - pred.vx) * 0.25
       pred.vy += (own.vy - pred.vy) * 0.25
       pred.angle = normAngle(pred.angle + angErr * 0.22)
@@ -458,7 +458,7 @@ function buildView(now: number): ViewState | null {
     if (pb) {
       if (pa.alive && pb.alive) {
         const x = lerpWrap(pa.x, pb.x, t, WORLD.w, 0)
-        const y = lerpWrap(pa.y, pb.y, t, PLAY_H, PLAY.y0)
+        const y = pa.y + (pb.y - pa.y) * t
         const vx = pa.vx + (pb.vx - pa.vx) * t
         const vy = pa.vy + (pb.vy - pa.vy) * t
         const angle = normAngle(pa.angle + normAngle(pb.angle - pa.angle) * t)

@@ -1,6 +1,6 @@
 // Top-down flight physics in a sideways-view arena: steer toward the pad direction and the
-// plane always flies forward, wrapping around every edge. Shared by the host simulation and
-// the client's local prediction, so keep both in sync.
+// plane always flies forward. Left/right wrap; the top edge bounces; the ground is solid.
+// Shared by the host simulation and the client's local prediction, so keep both in sync.
 import { GROUND_Y, PLAY, WORLD, type Input, type PlaneView, type Side } from './protocol'
 
 export const HIT_R = 9
@@ -14,8 +14,6 @@ export const BULLET_LIFE = 1.7
 export const PLAY_W = PLAY.x1 - PLAY.x0
 /** The plane's body touches the ground here: flying into it is a crash. */
 export const CRASH_Y = GROUND_Y - 6
-/** Vertical wrap span: top edge wraps to just above the crash line (bottom edge does not wrap). */
-export const PLAY_H = CRASH_Y - PLAY.y0
 
 export const SPAWNS: Record<Side, { x: number; y: number; angle: number }> = {
   0: { x: 42, y: 100, angle: 0 },
@@ -31,15 +29,8 @@ export function wrapX(x: number): number {
   return r < 0 ? r + WORLD.w : r
 }
 
-export function wrapY(y: number): number {
-  let r = (y - PLAY.y0) % PLAY_H
-  if (r < 0) r += PLAY_H
-  return r + PLAY.y0
-}
-
 export function wrapPoint(p: { x: number; y: number }) {
   p.x = wrapX(p.x)
-  p.y = wrapY(p.y)
 }
 
 /** Bullet/plane hit distance: wraps horizontally only (bullets die at the top and ground). */
@@ -50,15 +41,12 @@ export function hitDist(ax: number, ay: number, bx: number, by: number): number 
   return Math.hypot(dx, by - ay)
 }
 
-/** Shortest vector from a to b on the wrapping arena. */
+/** Shortest vector from a to b: wraps horizontally only (vertical bounds are walls). */
 export function torusDelta(ax: number, ay: number, bx: number, by: number): { dx: number; dy: number } {
   let dx = bx - ax
   if (dx > PLAY_W / 2) dx -= PLAY_W
   else if (dx < -PLAY_W / 2) dx += PLAY_W
-  let dy = by - ay
-  if (dy > PLAY_H / 2) dy -= PLAY_H
-  else if (dy < -PLAY_H / 2) dy += PLAY_H
-  return { dx, dy }
+  return { dx, dy: by - ay }
 }
 
 export function torusDist(ax: number, ay: number, bx: number, by: number): number {
@@ -118,9 +106,16 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.vy = Math.sin(p.angle) * SPEED
   p.x += p.vx * dt
   p.y += p.vy * dt
-  // Wrap left/right and top-to-bottom; the ground at the bottom is solid (Game crashes the plane).
+  // Wrap left/right; the top edge bounces the plane back down; the ground crashes it (Game).
   p.x = wrapX(p.x)
-  if (p.y < PLAY.y0) p.y += PLAY_H
+  if (p.y < PLAY.y0) {
+    p.y = PLAY.y0
+    if (p.vy < 0) {
+      p.angle = normAngle(-p.angle)
+      p.vx = Math.cos(p.angle) * SPEED
+      p.vy = Math.sin(p.angle) * SPEED
+    }
+  }
 }
 
 export function clonePlane(p: PlaneView): PlaneView {

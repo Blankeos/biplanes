@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
 import { GROUND_Y, NO_INPUT, PLAY, WORLD, type Input, type ServerEvent, type ServerMsg, type Side, type Snapshot } from '../shared/protocol'
-import { CRASH_Y, HIT_R, SPAWNS, torusDist, wrapX, wrapY } from '../shared/physics'
+import { CRASH_Y, HIT_R, SPAWNS, torusDist, wrapX } from '../shared/physics'
 
 type Rig = { game: Game; states: Snapshot[]; events: ServerEvent[]; sent: { to: Side; msg: ServerMsg }[] }
 
@@ -84,14 +84,15 @@ describe('biplanes game', () => {
     stepFor(r.game, 0.2)
     expect(p.y).toBeLessThan(y0)
 
-    // wrapping: left/right and top-to-bottom (the bottom edge is solid ground)
+    // wrapping: left/right; the top edge bounces back down instead of teleporting
     p.x = WORLD.w - 1
     p.y = PLAY.y0 + 1
     p.angle = -Math.PI / 4
     stepFor(r.game, 0.05)
     expect(p.x).toBeLessThan(10)
-    expect(p.y).toBeGreaterThan(130)
-    expect(p.y).toBeLessThan(CRASH_Y)
+    expect(p.y).toBeGreaterThanOrEqual(PLAY.y0)
+    expect(p.vy).toBeGreaterThan(0)
+    expect(p.angle).toBeGreaterThan(0)
   })
 
   test('holding fire shoots along the heading on a cooldown; stale input stops firing', () => {
@@ -291,7 +292,8 @@ describe('biplanes game', () => {
   test('wrap helpers keep values inside the play field', () => {
     expect(wrapX(-1)).toBe(WORLD.w - 1)
     expect(wrapX(WORLD.w + 5)).toBe(5)
-    expect(wrapY(PLAY.y0 - 1)).toBe(CRASH_Y - 1)
+    expect(torusDist(2, 100, WORLD.w - 2, 100)).toBe(4)
+    expect(torusDist(100, 30, 100, 150)).toBe(120)
     expect(HIT_R).toBeGreaterThan(0)
     expect(GROUND_Y).toBeGreaterThan(150)
   })

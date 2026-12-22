@@ -1,6 +1,6 @@
 // Canvas renderer: everything is drawn on a 256x192 pixel grid and scaled up with image-rendering: pixelated.
 import { GROUND_Y, HUD_H, PLAY, WORLD, type BulletView, type Phase, type PilotView, type PlaneView, type Side } from '../shared/protocol'
-import { CRASH_Y, PLAY_H, SPAWNS } from '../shared/physics'
+import { SPAWNS } from '../shared/physics'
 import { SIDE_COLORS, SIDE_LIST, drawHeart, drawMiniPlane, drawPilot, drawPlane, PAL } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
@@ -123,19 +123,12 @@ function paintBackground(): HTMLCanvasElement {
   return c
 }
 
-/** Draw something at its wrapped copies when it sits near an edge, so wrapping looks continuous. */
-function wrapOffsets(x: number, y: number, vertical = true): { dx: number; dy: number }[] {
+/** Draw left/right wrapped copies when a sprite sits near a side edge, so wrapping looks continuous. */
+function wrapOffsets(x: number): number[] {
   const xs = [0]
   if (x < 18) xs.push(W)
   else if (x > W - 18) xs.push(-W)
-  const ys = [0]
-  if (vertical) {
-    // Top wraps to just above the ground; the bottom is solid, so no ghost copy there.
-    if (y < PLAY.y0 + 18) ys.push(PLAY_H)
-  }
-  const out: { dx: number; dy: number }[] = []
-  for (const dx of xs) for (const dy of ys) out.push({ dx, dy })
-  return out
+  return xs
 }
 
 export class Renderer {
@@ -205,7 +198,7 @@ export class Renderer {
       }
       if (p.invuln > 0 && Math.floor(time * 18) % 2 === 0) continue
       const frame = (Math.floor(time * 30) % 2) as 0 | 1
-      for (const off of wrapOffsets(p.x, p.y)) drawPlane(ctx, side, p.angle, frame, p.x + off.dx, p.y + off.dy)
+      for (const dx of wrapOffsets(p.x)) drawPlane(ctx, side, p.angle, frame, p.x + dx, p.y)
     }
 
     // bullets
@@ -214,9 +207,9 @@ export class Renderer {
       const len = Math.hypot(b.vx, b.vy) || 1
       const ux = b.vx / len
       const uy = b.vy / len
-      for (const off of wrapOffsets(b.x, b.y, false)) {
-        const bx = Math.round(b.x + off.dx)
-        const by = Math.round(b.y + off.dy)
+      for (const dx of wrapOffsets(b.x)) {
+        const bx = Math.round(b.x + dx)
+        const by = Math.round(b.y)
         ctx.fillStyle = c.main
         for (let k = 2; k <= 5; k++) ctx.fillRect(Math.round(bx - ux * k), Math.round(by - uy * k), 1, 1)
         ctx.fillStyle = PAL.cream
@@ -228,8 +221,8 @@ export class Renderer {
 
     // pilots + parachutes
     for (const p of view.pilots) {
-      for (const off of wrapOffsets(p.x, p.y, false)) {
-        drawPilot(ctx, { ...p, x: p.x + off.dx, y: p.y + off.dy }, time)
+      for (const dx of wrapOffsets(p.x)) {
+        drawPilot(ctx, { ...p, x: p.x + dx, y: p.y }, time)
       }
     }
 

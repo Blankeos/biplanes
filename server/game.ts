@@ -24,7 +24,6 @@ import {
   respawnPlane,
   stepPlane,
   wrapX,
-  wrapY,
 } from '../shared/physics'
 
 export interface GameOptions {
@@ -259,7 +258,7 @@ export class Game {
       p.fire = this.opts.fireCooldown
       const ang = p.angle
       const bx = wrapX(p.x + Math.cos(ang) * 15)
-      const by = wrapY(p.y + Math.sin(ang) * 15)
+      const by = p.y + Math.sin(ang) * 15
       this.bullets.push({
         id: this.nextBulletId++,
         x: bx,
