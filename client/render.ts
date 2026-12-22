@@ -130,8 +130,8 @@ function wrapOffsets(x: number, y: number, vertical = true): { dx: number; dy: n
   else if (x > W - 18) xs.push(-W)
   const ys = [0]
   if (vertical) {
+    // Top wraps to just above the ground; the bottom is solid, so no ghost copy there.
     if (y < PLAY.y0 + 18) ys.push(PLAY_H)
-    else if (y > CRASH_Y - 18) ys.push(-PLAY_H)
   }
   const out: { dx: number; dy: number }[] = []
   for (const dx of xs) for (const dy of ys) out.push({ dx, dy })
