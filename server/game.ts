@@ -320,6 +320,27 @@ export class Game {
         }
         break
       }
+      // Parachuting pilots are fair game: pop the chute for a bonus point.
+      if (!consumed) {
+        for (const pilot of this.pilots) {
+          if (pilot.side === b.side || !pilot.chute || pilot.landed) continue
+          if (hitDist(b.x, b.y, pilot.x, pilot.y) > 8) continue
+          pilot.chute = false
+          pilot.popped = true
+          consumed = true
+          this.emit({ t: 'pop', side: b.side, on: pilot.side, x: round(pilot.x), y: round(pilot.y) })
+          this.scores[b.side] = (this.scores[b.side] ?? 0) + 1
+          if (this.scores[b.side]! >= this.opts.scoreToWin) {
+            this.phase = 'over'
+            this.winner = b.side
+            this.ready = [false, false, false, false]
+            this.bullets = []
+            this.emit({ t: 'win', side: b.side })
+            won = true
+          }
+          break
+        }
+      }
       if (!consumed) alive.push(b)
       if (won) break
     }

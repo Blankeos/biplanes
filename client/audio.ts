@@ -148,6 +148,13 @@ export class Sfx {
     this.tone(784, 0.12, { vol: 0.06, delay: 0.07 })
   }
 
+  /** A parachute popping: quick flutter + falling whistle. */
+  pop() {
+    this.noise(0.12, 0.18, 2200, 500)
+    this.tone(980, 0.16, { type: 'triangle', vol: 0.12, to: 220 })
+    this.tone(660, 0.1, { type: 'square', vol: 0.05, to: 180, delay: 0.03 })
+  }
+
   go() {
     ;[523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.09, { vol: 0.09, delay: i * 0.065 }))
   }

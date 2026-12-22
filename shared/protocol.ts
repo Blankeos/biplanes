@@ -86,6 +86,7 @@ export type ServerEvent =
   | { t: 'shoot'; side: Side; x: number; y: number; angle: number }
   | { t: 'hit'; side: Side; on: Side; x: number; y: number; hp: number }
   | { t: 'boom'; side: Side; x: number; y: number }
+  | { t: 'pop'; side: Side; on: Side; x: number; y: number }
   | { t: 'spawn'; side: Side }
   | { t: 'go' }
   | { t: 'win'; side: Side }

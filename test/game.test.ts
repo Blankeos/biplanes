@@ -153,6 +153,43 @@ describe('biplanes game', () => {
     expect(r.game.planes[1]!.alive).toBe(true)
   })
 
+  test('shooting a parachuting pilot pops the chute for a bonus point', () => {
+    const r = rig({ scoreToWin: 99 })
+    begin(r)
+    const p0 = place(r.game, 0, 100, 100, 0)
+    const p1 = place(r.game, 1, 130, 100, Math.PI)
+    p1.hp = 1
+    input(r.game, 0, { f: 1 })
+    for (let i = 0; i < 120 && p1.alive; i++) r.game.step(1 / 60)
+    expect(r.game.scores[0]).toBe(1)
+    expect(r.game.pilots.length).toBe(1)
+    // let the chute open
+    input(r.game, 0, {})
+    stepFor(r.game, 0.45)
+    const pilot = r.game.pilots[0]!
+    expect(pilot.chute).toBe(true)
+    // line up under the pilot and shoot up
+    p0.x = pilot.x
+    p0.y = pilot.y + 22
+    p0.angle = -Math.PI / 2
+    p0.fire = 0
+    p0.vx = 0
+    p0.vy = 0
+    input(r.game, 0, { f: 1 })
+    for (let i = 0; i < 60 && !pilot.popped; i++) {
+      p0.x = pilot.x
+      p0.y = pilot.y + 22
+      p0.angle = -Math.PI / 2
+      p0.vx = 0
+      p0.vy = 0
+      r.game.step(1 / 60)
+    }
+    expect(pilot.popped).toBe(true)
+    expect(pilot.chute).toBe(false)
+    expect(r.game.scores[0]).toBe(2)
+    expect(r.events.some((e) => e.t === 'pop' && e.on === 1)).toBe(true)
+  })
+
   test('spawn shield absorbs a bullet without damage', () => {
     const r = rig()
     begin(r)
