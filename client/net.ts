@@ -18,6 +18,9 @@ export interface NetHandlers {
 }
 
 const PREFIX = 'biplanes-'
+// Direct P2P only: STUN tells each phone its public address; no TURN relay carries game data.
+// (PeerJS's built-in config includes a free TURN relay fallback; passing our own config drops it.)
+const PEER_OPTS = { config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } }
 
 export class Net {
   private joinMsg: { id: string } | null = null
@@ -96,7 +99,7 @@ export class Net {
 
   /** Claim the room code at the broker. After a reload the old registration can linger a few seconds: retry. */
   private register(tries: number) {
-    const peer = new Peer(PREFIX + roomCode)
+    const peer = new Peer(PREFIX + roomCode, PEER_OPTS)
     this.peer = peer
     peer.on('connection', (conn) => {
       const sock: Sock = { send: (d) => conn.open && conn.send(d), close: () => conn.close() }
@@ -131,7 +134,7 @@ export class Net {
     this.retry = null
     if (this.conn?.open) return
     if (!this.peer || this.peer.destroyed) {
-      const peer = new Peer()
+      const peer = new Peer(PEER_OPTS)
       this.peer = peer
       peer.on('error', () => this.fail())
     }

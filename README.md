@@ -1,6 +1,6 @@
 # BIPLANES
 
-An 8-bit two-player biplane dogfight that runs in the phone browser. No install, no accounts, no server game state: one phone hosts the match and the other joins over a direct WebRTC data channel (PeerJS is only the matchmaker).
+An 8-bit two-player biplane dogfight that runs in the phone browser. No install, no accounts, no server game state: one phone hosts the match and the other joins over a direct WebRTC data channel. PeerJS's public broker only does the handshake (and Google STUN helps phones find each other); there is no TURN relay and no game server — if the phones can't reach each other directly, they can't play.
 
 - **Fly:** drag the left pad (or arrows / WASD on a keyboard).
 - **Shoot:** hold FIRE (or Space / J).
@@ -8,7 +8,7 @@ An 8-bit two-player biplane dogfight that runs in the phone browser. No install,
 
 ## Play
 
-Open the live URL on one phone, scan the QR with the other (or tap SHARE LINK). Both phones should be on the same Wi-Fi for the fastest, direct connection.
+Open the live URL on one phone, scan the QR with the other (or tap SHARE LINK). Same Wi-Fi is the most reliable path (no NAT in the way); across networks it works only when direct hole-punching succeeds.
 
 ## Run it locally
 
