@@ -95,20 +95,6 @@ describe('biplanes game', () => {
     expect(p.angle).toBeGreaterThan(0)
   })
 
-  test('keyboard A/D rotates continuously counter-clockwise / clockwise', () => {
-    const r = rig()
-    begin(r)
-    const p = r.game.planes[0]!
-    p.angle = 0
-    input(r.game, 0, { tl: 1 })
-    stepFor(r.game, 0.2)
-    const left = p.angle
-    expect(left).toBeLessThan(-0.5)
-    input(r.game, 0, { tr: 1 })
-    stepFor(r.game, 0.4)
-    expect(p.angle).toBeGreaterThan(left + 1.0)
-  })
-
   test('holding fire shoots along the heading on a cooldown; stale input stops firing', () => {
     const r = rig()
     begin(r)

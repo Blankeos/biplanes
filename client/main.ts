@@ -550,7 +550,7 @@ function tickInput(now: number) {
   if (!s.active[localSide]) return
   if (!isHost && !netOnline) return
   const inp = controls.get()
-  const key = `${inp.l}${inp.r}${inp.u}${inp.d}${inp.f}${inp.tl}${inp.tr}`
+  const key = `${inp.l}${inp.r}${inp.u}${inp.d}${inp.f}`
   if (key !== lastSent || now - lastSend >= 50) {
     lastSent = key
     lastSend = now

@@ -51,7 +51,7 @@ const SIDES: Side[] = [0, 1, 2, 3]
 type Send = (to: Side, msg: ServerMsg) => void
 
 function cleanInput(i: Partial<Input> | undefined): Input {
-  return { l: i?.l ? 1 : 0, r: i?.r ? 1 : 0, u: i?.u ? 1 : 0, d: i?.d ? 1 : 0, f: i?.f ? 1 : 0, tl: i?.tl ? 1 : 0, tr: i?.tr ? 1 : 0 }
+  return { l: i?.l ? 1 : 0, r: i?.r ? 1 : 0, u: i?.u ? 1 : 0, d: i?.d ? 1 : 0, f: i?.f ? 1 : 0 }
 }
 
 function round(n: number, digits = 2) {

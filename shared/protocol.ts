@@ -19,11 +19,9 @@ export interface Input {
   u: number
   d: number
   f: number
-  tl: number // turn counter-clockwise (keyboard A)
-  tr: number // turn clockwise (keyboard D)
 }
 
-export const NO_INPUT: Input = { l: 0, r: 0, u: 0, d: 0, f: 0, tl: 0, tr: 0 }
+export const NO_INPUT: Input = { l: 0, r: 0, u: 0, d: 0, f: 0 }
 
 export interface PlaneView {
   x: number
