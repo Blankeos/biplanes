@@ -6,7 +6,7 @@ Inspired by **Bluetooth Biplanes** (Morpheme, 2004): top-down flight physics in 
 
 ## Play
 
-Open the live URL: tap **HOST GAME** on one phone (RED), then let up to 3 more phones scan the QR, tap SHARE LINK, or open the URL and tap **JOIN WITH CODE** to type the room code (BLUE / GREEN / PURPLE). The host taps **START** once at least 2 pilots are in. Every lobby/wait screen has a **HOME** button to go back and enter another code.
+Open the live URL: tap **HOST GAME** on one phone (RED), then let up to 3 more phones scan the QR, tap SHARE LINK, or open the URL and tap **JOIN WITH CODE** to type the room code (BLUE / GREEN / PURPLE). The host taps **START** once at least 2 pilots are in. Every lobby/wait/result screen has a **HOME** button to go back and enter another code — navigation is client-side, no page reloads.
 
 - **Fly:** drag the left pad (or arrows / WASD). The plane always flies forward and turns toward the pad direction — hold a direction to loop and paint a smoke ring.
 - **Shoot:** hold FIRE (or Space / J).
