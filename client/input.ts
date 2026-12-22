@@ -163,7 +163,14 @@ export class Controls {
           return null
       }
     }
+    const typing = (e: Event) => {
+      const el = e.target as HTMLElement | null
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return true
+      const a = document.activeElement as HTMLElement | null
+      return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)
+    }
     addEventListener('keydown', (e: KeyboardEvent) => {
+      if (typing(e)) return
       const k = map(e.code)
       if (!k) return
       e.preventDefault()
@@ -173,11 +180,22 @@ export class Controls {
       }
     })
     addEventListener('keyup', (e: KeyboardEvent) => {
+      if (typing(e)) {
+        this.keys = { ...EMPTY }
+        this.recompute()
+        return
+      }
       const k = map(e.code)
       if (!k) return
       e.preventDefault()
       if (this.keys[k]) {
         this.keys[k] = false
+        this.recompute()
+      }
+    })
+    document.addEventListener('focusin', (e) => {
+      if (typing(e)) {
+        this.keys = { ...EMPTY }
         this.recompute()
       }
     })
