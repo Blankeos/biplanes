@@ -1,0 +1,203 @@
+// The peer-to-peer layer, on PeerJS (WebRTC data channels; its free broker only introduces the phones).
+//
+//   host phone:   runs the Game in this tab as `new Peer('biplanes-CODE')` and accepts the other phone.
+//   guest phone:  `new Peer()` + `peer.connect('biplanes-CODE')`, sends inputs and renders snapshots.
+//
+// Once a channel is open every game message flows phone to phone. The host's own UI talks to the Game
+// through a loopback socket, no network at all.
+import Peer, { type DataConnection } from 'peerjs'
+import { Hub, type Sock } from '../server/hub'
+import { isHost, roomCode } from './room'
+import type { ClientMsg, ServerEvent, ServerMsg, Snapshot } from '../shared/protocol'
+
+export interface NetHandlers {
+  state(s: Snapshot): void
+  event(e: ServerEvent): void
+  err(msg: string): void
+  status(online: boolean): void
+}
+
+const PREFIX = 'biplanes-'
+
+export class Net {
+  private joinMsg: { id: string } | null = null
+  private hub: Hub | null = null
+  private loop: Sock | null = null
+  private peer: Peer | null = null
+  private conn: DataConnection | null = null
+  private retry: ReturnType<typeof setTimeout> | null = null
+  private tries = 0
+  private lock: WakeLockSentinel | null = null
+  private lastData = 0
+  online = false
+
+  constructor(private h: NetHandlers) {
+    if (isHost) this.startHost()
+    else this.connect()
+
+    // Phones sleep: when we come back, reconnect if the link died (and keep the screen on).
+    const wake = () => {
+      if (document.visibilityState !== 'visible') return
+      if (isHost) {
+        this.keepAwake()
+        if (this.peer?.disconnected && !this.peer.destroyed) this.peer.reconnect()
+      } else if (!this.conn?.open) {
+        this.tries = 0
+        this.connect()
+      }
+      this.keepAwake()
+    }
+    document.addEventListener('visibilitychange', wake)
+    addEventListener('online', wake)
+    addEventListener('pageshow', wake)
+
+    // Guest liveness: ping the host twice a second and notice when snapshots stop arriving.
+    setInterval(() => {
+      if (!isHost && this.conn?.open) this.conn.send(JSON.stringify({ t: 'ping' }))
+    }, 500)
+    setInterval(() => {
+      if (isHost || !this.conn?.open || !this.online) return
+      if (performance.now() - this.lastData > 2500) {
+        const c = this.conn
+        this.conn = null
+        try {
+          c.close()
+        } catch {}
+        this.setOnline(false)
+        this.fail()
+      }
+    }, 1000)
+  }
+
+  join(id: string) {
+    if (isHost) return
+    this.joinMsg = { id }
+    this.sendJoin()
+  }
+
+  send(m: ClientMsg) {
+    const raw = JSON.stringify(m)
+    if (isHost) this.hub!.message(this.loop!, raw)
+    else if (this.conn?.open) this.conn.send(raw)
+  }
+
+  // ---- host ----
+
+  private startHost() {
+    const hub = new Hub()
+    this.hub = hub
+    // The host's own phone: a socket whose far end is this very tab.
+    this.loop = { send: (d) => this.deliver(d), close() {} }
+    hub.addHost(this.loop)
+    this.setOnline(true)
+    this.keepAwake()
+    this.register(0)
+  }
+
+  /** Claim the room code at the broker. After a reload the old registration can linger a few seconds: retry. */
+  private register(tries: number) {
+    const peer = new Peer(PREFIX + roomCode)
+    this.peer = peer
+    peer.on('connection', (conn) => {
+      const sock: Sock = { send: (d) => conn.open && conn.send(d), close: () => conn.close() }
+      conn.on('data', (d) => this.hub!.message(sock, String(d)))
+      const gone = () => this.hub!.close(sock)
+      conn.on('close', gone)
+      conn.on('error', gone)
+      conn.on('iceStateChanged', (st) => {
+        if (st === 'failed' || st === 'closed') gone()
+      })
+    })
+    // The broker link can drop while open data channels stay fine. Just re-register.
+    peer.on('disconnected', () => !peer.destroyed && peer.reconnect())
+    peer.on('error', (e: { type?: string }) => {
+      if (e.type === 'unavailable-id' && tries < 8) {
+        peer.destroy()
+        setTimeout(() => this.register(tries + 1), 1500)
+      }
+    })
+  }
+
+  async keepAwake() {
+    try {
+      if (document.visibilityState === 'visible') this.lock = (await navigator.wakeLock?.request('screen')) ?? this.lock
+    } catch {}
+  }
+
+  // ---- guest ----
+
+  private connect() {
+    if (this.retry) clearTimeout(this.retry)
+    this.retry = null
+    if (this.conn?.open) return
+    if (!this.peer || this.peer.destroyed) {
+      const peer = new Peer()
+      this.peer = peer
+      peer.on('error', () => this.fail())
+    }
+    const p = this.peer
+    const go = () => {
+      const c = p.connect(PREFIX + roomCode, { reliable: true })
+      this.conn = c
+      // A host that just vanished can stay registered at the broker for a while: the offer then gets
+      // neither an answer nor an error. Treat a channel that never opens like a missing host.
+      const stuck = setTimeout(() => {
+        if (this.conn !== c || c.open) return
+        c.close()
+        this.fail()
+      }, 7000)
+      c.on('open', () => {
+        clearTimeout(stuck)
+        this.tries = 0
+        this.lastData = performance.now()
+        this.keepAwake()
+        this.sendJoin()
+      })
+      c.on('data', (d) => this.deliver(String(d)))
+      const lost = () => {
+        if (this.conn !== c) return
+        this.setOnline(false)
+        this.fail()
+      }
+      c.on('close', lost)
+      c.on('error', lost)
+    }
+    if (p.open) go()
+    else p.once('open', go)
+  }
+
+  private fail() {
+    if (this.retry) return
+    this.conn = null
+    this.setOnline(false)
+    this.tries++
+    this.retry = setTimeout(() => this.connect(), Math.min(4000, 400 * this.tries))
+  }
+
+  private sendJoin() {
+    if (this.joinMsg && this.conn?.open) this.conn.send(JSON.stringify({ t: 'join', id: this.joinMsg.id }))
+  }
+
+  private setOnline(on: boolean) {
+    if (this.online === on) return
+    this.online = on
+    this.h.status(on)
+  }
+
+  // ---- inbound from the game (host loopback or the host's reply) ----
+
+  private deliver(raw: string) {
+    this.lastData = performance.now()
+    let msg: ServerMsg
+    try {
+      msg = JSON.parse(raw)
+    } catch {
+      return
+    }
+    if (msg.t === 'state') {
+      this.setOnline(true)
+      this.h.state(msg.s)
+    } else if (msg.t === 'ev') this.h.event(msg.e)
+    else if (msg.t === 'err') this.h.err(msg.msg)
+  }
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0b0b14" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="format-detection" content="telephone=no" />
+    <title>BIPLANES</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%235c94fc'/%3E%3Crect x='5' y='8' width='20' height='4' fill='%23fcfcfc'/%3E%3Crect x='8' y='20' width='20' height='4' fill='%23fcfcfc'/%3E%3Crect x='11' y='12' width='3' height='8' fill='%23fcfcfc'/%3E%3Crect x='21' y='12' width='3' height='8' fill='%23fcfcfc'/%3E%3Crect x='4' y='13' width='24' height='6' fill='%23d82800'/%3E%3Crect x='2' y='9' width='4' height='8' fill='%23d82800'/%3E%3Crect x='27' y='11' width='2' height='10' fill='%23fcd000'/%3E%3C/svg%3E"
+    />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="module" src="./main.ts"></script>
+  </head>
+  <body>
+    <div id="app">
+      <div id="stage">
+        <canvas id="game" width="256" height="192" aria-label="Biplanes game"></canvas>
+        <button id="mute" type="button" aria-label="mute sound"></button>
+      </div>
+
+      <div id="controls">
+        <div class="tip">FLY: LEFT PAD · SHOOT: FIRE</div>
+        <div id="pad" class="pad" aria-label="direction pad">
+          <span class="arr up"></span>
+          <span class="arr down"></span>
+          <span class="arr left"></span>
+          <span class="arr right"></span>
+          <div id="knob" class="knob"></div>
+        </div>
+        <button id="fire" class="fire" type="button">FIRE</button>
+      </div>
+
+      <div id="overlay">
+        <div id="panel-lobby" class="panel" hidden>
+          <div class="kicker">SCAN TO JOIN</div>
+          <div class="qr-wrap"><canvas id="qr"></canvas></div>
+          <div class="code-row"><span class="label">ROOM</span><span id="code" class="code"></span></div>
+          <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
+          <div class="blink waiting">WAITING FOR PLAYER 2...</div>
+          <div class="hint">SAME WIFI = FAST</div>
+        </div>
+
+        <div id="panel-connect" class="panel" hidden>
+          <div class="kicker">JOINING ROOM</div>
+          <div id="join-code" class="code"></div>
+          <div id="join-status" class="blink waiting">CONNECTING...</div>
+          <div id="join-hint" class="hint" hidden></div>
+        </div>
+
+        <div id="panel-result" class="panel" hidden>
+          <div id="result-title" class="big win">YOU WIN!</div>
+          <div id="result-score" class="score">5 - 2</div>
+          <div id="result-note" class="hint" hidden></div>
+          <button id="rematch" class="btn" type="button">REMATCH</button>
+        </div>
+
+        <div id="panel-pause" class="panel" hidden>
+          <div class="kicker">OPPONENT LEFT</div>
+          <div class="blink waiting">WAITING FOR RECONNECT...</div>
+          <div class="qr-wrap small"><canvas id="qr2"></canvas></div>
+          <div class="code-row"><span class="label">ROOM</span><span id="code2" class="code"></span></div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>
