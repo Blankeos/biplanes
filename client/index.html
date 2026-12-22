@@ -37,6 +37,37 @@
       </div>
 
       <div id="overlay">
+        <div id="panel-home" class="panel" hidden>
+          <div class="kicker">BIPLANES</div>
+          <div class="home-sub">2-4 PLAYER DOGFIGHT</div>
+          <div class="home-actions">
+            <button id="home-host" class="btn" type="button">HOST GAME</button>
+            <button id="home-join" class="btn btn-small" type="button">JOIN WITH CODE</button>
+          </div>
+          <div class="hint">DIRECT P2P · NO INSTALL</div>
+        </div>
+
+        <div id="panel-join" class="panel" hidden>
+          <div class="kicker">JOIN ROOM</div>
+          <input
+            id="code-input"
+            class="code-input"
+            type="text"
+            maxlength="4"
+            placeholder="CODE"
+            autocomplete="off"
+            autocapitalize="characters"
+            autocorrect="off"
+            spellcheck="false"
+            aria-label="Room code"
+          />
+          <div id="code-err" class="hint" hidden>ENTER THE 4-LETTER ROOM CODE</div>
+          <div class="join-actions">
+            <button id="code-go" class="btn" type="button">JOIN</button>
+            <button id="code-back" class="btn btn-small" type="button">BACK</button>
+          </div>
+        </div>
+
         <div id="panel-lobby" class="panel" hidden>
           <div class="kicker">SCAN TO JOIN</div>
           <div class="lobby-grid">
@@ -49,7 +80,10 @@
             </div>
           </div>
           <div class="lobby-foot">
-            <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
+            <div class="lobby-actions">
+              <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
+              <button id="lobby-home" class="btn btn-small" type="button">HOME</button>
+            </div>
             <div id="lobby-wait" class="waiting blink">WAITING FOR PLAYERS...</div>
           </div>
         </div>
@@ -60,6 +94,7 @@
           <div class="players" id="wait-players"></div>
           <div class="waiting blink">HOST WILL START THE DOGFIGHT...</div>
           <div class="hint">FLY WITH THE PAD · HOLD FIRE TO SHOOT</div>
+          <button id="wait-home" class="btn btn-small home-btn" type="button">HOME</button>
         </div>
 
         <div id="panel-connect" class="panel" hidden>
@@ -67,6 +102,7 @@
           <div id="join-code" class="code"></div>
           <div id="join-status" class="blink waiting">CONNECTING...</div>
           <div id="join-hint" class="hint" hidden></div>
+          <button id="connect-home" class="btn btn-small home-btn" type="button">HOME</button>
         </div>
 
         <div id="panel-result" class="panel" hidden>
@@ -81,6 +117,7 @@
           <div class="blink waiting">WAITING FOR RECONNECT...</div>
           <div class="qr-wrap small"><canvas id="qr2"></canvas></div>
           <div class="code-row"><span class="label">ROOM</span><span id="code2" class="code"></span></div>
+          <button id="pause-home" class="btn btn-small" type="button">HOME</button>
         </div>
       </div>
     </div>

@@ -1,5 +1,5 @@
-// A duel is a short room code in the URL (?r=ABCD). No code yet: this phone makes one, keeps it in the
-// address bar and becomes the host (its browser runs the game). Reloading the host's tab keeps it the host.
+// A duel is a short room code in the URL (?r=ABCD). A bare URL shows the home screen:
+// host a new room (code generated, kept in the address bar) or type a friend's code to join.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
 
 function make() {
@@ -9,16 +9,25 @@ function make() {
 
 const HOST_KEY = 'biplanes:host:'
 
-export const { roomCode, isHost } = (() => {
+export const { roomCode, isHost, hasRoom } = (() => {
   const url = new URL(location.href)
-  let code = (url.searchParams.get('r') ?? '').toUpperCase()
-  let host = false
-  if (!/^[A-Z0-9]{3,8}$/.test(code)) {
-    code = make()
-    url.searchParams.set('r', code)
-    history.replaceState(null, '', url)
-    host = true
-    sessionStorage.setItem(HOST_KEY + code, '1')
-  } else host = sessionStorage.getItem(HOST_KEY + code) === '1'
-  return { roomCode: code, isHost: host }
+  const code = (url.searchParams.get('r') ?? '').toUpperCase()
+  if (!/^[A-Z0-9]{3,8}$/.test(code)) return { roomCode: '', isHost: false, hasRoom: false }
+  const host = sessionStorage.getItem(HOST_KEY + code) === '1'
+  return { roomCode: code, isHost: host, hasRoom: true }
 })()
+
+/** Make a fresh room code, remember that this tab is its host, and return the URL to open. */
+export function hostUrl(): string {
+  const code = make()
+  sessionStorage.setItem(HOST_KEY + code, '1')
+  return `${location.origin}${location.pathname}?r=${code}`
+}
+
+export function joinUrlFor(code: string): string {
+  return `${location.origin}${location.pathname}?r=${code}`
+}
+
+export function homeUrl(): string {
+  return location.pathname
+}

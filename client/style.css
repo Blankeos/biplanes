@@ -231,6 +231,60 @@ button:focus-visible {
   align-items: center;
   gap: 8px;
 }
+.lobby-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+}
+.home-sub {
+  font-size: 9px;
+  line-height: 1.6;
+  color: var(--yellow);
+  margin: 0 0 18px;
+  text-shadow: 2px 2px 0 #000;
+}
+.home-actions,
+.join-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.home-btn {
+  margin-top: 14px;
+}
+.code-input {
+  display: block;
+  width: min(100%, 220px);
+  margin: 4px auto 0;
+  padding: 14px 8px 14px 16px;
+  font-family: var(--font);
+  font-size: 22px;
+  letter-spacing: 8px;
+  text-align: center;
+  text-transform: uppercase;
+  color: var(--cream);
+  background: var(--bg);
+  border: 3px solid var(--cream);
+  border-radius: 0;
+  outline: none;
+  -webkit-user-select: text;
+  user-select: text;
+  touch-action: auto;
+  caret-color: var(--yellow);
+}
+.code-input::placeholder {
+  color: var(--muted);
+  font-size: 16px;
+  letter-spacing: 4px;
+}
+.code-input:focus {
+  border-color: var(--yellow);
+}
+#code-err {
+  color: #ff6b6b;
+}
 .lobby-foot .btn-small {
   margin-top: 0;
 }
@@ -548,7 +602,13 @@ body.playing #controls {
   .lobby-foot {
     flex-direction: row;
     justify-content: center;
-    gap: 10px;
+    align-items: center;
+    gap: 12px;
+  }
+  .home-actions,
+  .join-actions {
+    flex-direction: row;
+    justify-content: center;
   }
   .waiting {
     margin-top: 6px;

@@ -19,7 +19,7 @@ import { Sfx } from './audio'
 import { Fx } from './fx'
 import { Controls } from './input'
 import { Net } from './net'
-import { isHost, roomCode } from './room'
+import { hasRoom, homeUrl, hostUrl, isHost, joinUrlFor, roomCode } from './room'
 import { Renderer, type ViewState } from './render'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -43,6 +43,8 @@ const sfx = new Sfx()
 const controls = new Controls()
 
 const panels = {
+  home: $<HTMLDivElement>('panel-home'),
+  join: $<HTMLDivElement>('panel-join'),
   lobby: $<HTMLDivElement>('panel-lobby'),
   wait: $<HTMLDivElement>('panel-wait'),
   connect: $<HTMLDivElement>('panel-connect'),
@@ -65,6 +67,16 @@ const lobbyCount = $<HTMLDivElement>('lobby-count')
 const lobbyWait = $<HTMLDivElement>('lobby-wait')
 const waitColor = $<HTMLDivElement>('wait-color')
 const waitPlayers = $<HTMLDivElement>('wait-players')
+const homeHost = $<HTMLButtonElement>('home-host')
+const homeJoin = $<HTMLButtonElement>('home-join')
+const codeInput = $<HTMLInputElement>('code-input')
+const codeErr = $<HTMLDivElement>('code-err')
+const codeGo = $<HTMLButtonElement>('code-go')
+const codeBack = $<HTMLButtonElement>('code-back')
+const lobbyHome = $<HTMLButtonElement>('lobby-home')
+const waitHome = $<HTMLButtonElement>('wait-home')
+const connectHome = $<HTMLButtonElement>('connect-home')
+const pauseHome = $<HTMLButtonElement>('pause-home')
 
 for (const el of [$('code'), $('code2'), $('join-code')]) el.textContent = roomCode
 
@@ -158,24 +170,27 @@ function applyEvent(e: ServerEvent) {
   }
 }
 
-const net = new Net({
-  state: onState,
-  event: (e) => {
-    if (EV_DELAY > 0) setTimeout(() => applyEvent(e), EV_DELAY)
-    else applyEvent(e)
-  },
-  err: (msg) => {
-    errMsg = msg
-  },
-  status: (online) => {
-    netOnline = online
-  },
-  you: (side) => {
-    localSide = side
-    pred = null
-  },
-})
-if (!isHost) net.join(deviceId())
+let net: Net | null = null
+if (hasRoom) {
+  net = new Net({
+    state: onState,
+    event: (e) => {
+      if (EV_DELAY > 0) setTimeout(() => applyEvent(e), EV_DELAY)
+      else applyEvent(e)
+    },
+    err: (msg) => {
+      errMsg = msg
+    },
+    status: (online) => {
+      netOnline = online
+    },
+    you: (side) => {
+      localSide = side
+      pred = null
+    },
+  })
+  if (!isHost) net.join(deviceId())
+}
 
 // ---- panels / QR ----
 
@@ -249,16 +264,25 @@ function playersHTML(s: Snapshot): string {
 let currentPanel: keyof typeof panels | null = null
 function showPanel(name: keyof typeof panels | null) {
   if (name === currentPanel) return
+  const prev = currentPanel
   currentPanel = name
   for (const k of Object.keys(panels) as (keyof typeof panels)[]) panels[k].hidden = k !== name
   document.body.classList.toggle('overlay-on', name !== null)
+  if (prev === 'join' && name !== 'join') codeInput.blur()
+  if (name === 'join' && prev !== 'join') setTimeout(() => codeInput.focus(), 30)
   if (name === 'lobby') drawQR(false)
   else if (name === 'pause') drawQR(true)
 }
 
+let homeMode: 'home' | 'join' = 'home'
+
 function updateOverlay(now: number) {
   const s = latest
   let panel: keyof typeof panels | null = null
+  if (!hasRoom) {
+    showPanel(homeMode === 'join' ? 'join' : 'home')
+    return
+  }
   if (isHost) {
     if (!s || s.phase === 'wait') panel = 'lobby'
     else if (s.phase === 'over' && connectedCount(s) >= 2) panel = 'result'
@@ -325,6 +349,53 @@ function updateOverlay(now: number) {
 
 // ---- buttons ----
 
+function goHome() {
+  sfx.ui()
+  location.href = homeUrl()
+}
+
+function submitCode() {
+  const code = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
+  codeInput.value = code
+  if (code.length !== 4) {
+    codeErr.hidden = false
+    return
+  }
+  codeErr.hidden = true
+  sfx.unlock()
+  sfx.ui()
+  location.href = joinUrlFor(code)
+}
+
+homeHost.addEventListener('click', () => {
+  sfx.unlock()
+  sfx.ui()
+  location.href = hostUrl()
+})
+homeJoin.addEventListener('click', () => {
+  sfx.unlock()
+  sfx.ui()
+  homeMode = 'join'
+  showPanel('join')
+  codeInput.focus()
+})
+codeBack.addEventListener('click', () => {
+  sfx.ui()
+  codeErr.hidden = true
+  homeMode = 'home'
+  showPanel('home')
+})
+codeGo.addEventListener('click', submitCode)
+codeInput.addEventListener('input', () => {
+  const v = codeInput.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
+  if (codeInput.value !== v) codeInput.value = v
+  codeErr.hidden = true
+})
+codeInput.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') submitCode()
+})
+for (const btn of [lobbyHome, waitHome, connectHome, pauseHome]) btn.addEventListener('click', goHome)
+
 function updateMuteIcon() {
   const m = sfx.muted
   muteBtn.innerHTML = m
@@ -367,15 +438,15 @@ shareBtn.addEventListener('click', async () => {
 startBtn.addEventListener('click', () => {
   sfx.unlock()
   sfx.ui()
-  if (!startBtn.disabled) net.send({ t: 'start' })
+  if (!startBtn.disabled) net?.send({ t: 'start' })
 })
 
 rematchBtn.addEventListener('click', () => {
   sfx.unlock()
   sfx.ui()
   if (rematchBtn.disabled) return
-  if (isHost) net.send({ t: 'start' })
-  else net.send({ t: 'ready', on: true })
+  if (isHost) net?.send({ t: 'start' })
+  else net?.send({ t: 'ready', on: true })
 })
 
 // unlock audio on the first touch / key
@@ -399,7 +470,7 @@ controls.onChange = () => {
 
 function tickInput(now: number) {
   const s = latest
-  if (!s) return
+  if (!s || !net) return
   if (s.phase !== 'count' && s.phase !== 'play') return
   if (!s.active[localSide]) return
   if (!isHost && !netOnline) return
@@ -560,7 +631,7 @@ function syncAudio() {
     sfx.stopMusic()
     sfx.engine(false)
   }
-  if (sfx.unlocked && phase === 'wait' && !titlePlayed) {
+  if (sfx.unlocked && (phase === 'wait' || !hasRoom) && !titlePlayed) {
     titlePlayed = true
     sfx.title()
   }
