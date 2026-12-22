@@ -63,6 +63,15 @@ export class Fx {
   shake = 0
   flash = 0
 
+  reset() {
+    this.parts = []
+    this.puffs = []
+    this.blasts = []
+    this.trails.clear()
+    this.shake = 0
+    this.flash = 0
+  }
+
   boom(x: number, y: number) {
     this.shake = Math.max(this.shake, 9)
     this.flash = Math.max(this.flash, 1)

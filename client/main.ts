@@ -19,7 +19,7 @@ import { Sfx } from './audio'
 import { Fx } from './fx'
 import { Controls } from './input'
 import { Net } from './net'
-import { hasRoom, homeUrl, hostUrl, isHost, joinUrlFor, roomCode } from './room'
+import { homeUrl, joinUrlFor, newHostUrl, parseRoom } from './room'
 import { Renderer, type ViewState } from './render'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
@@ -35,7 +35,10 @@ function deviceId() {
   return id
 }
 
-let localSide: Side = isHost ? 0 : 1
+let isHost = false
+let roomCode = ''
+let hasRoom = false
+let localSide: Side = 1
 const canvas = $<HTMLCanvasElement>('game')
 const renderer = new Renderer(canvas)
 const fx = new Fx()
@@ -77,8 +80,8 @@ const lobbyHome = $<HTMLButtonElement>('lobby-home')
 const waitHome = $<HTMLButtonElement>('wait-home')
 const connectHome = $<HTMLButtonElement>('connect-home')
 const pauseHome = $<HTMLButtonElement>('pause-home')
+const resultHome = $<HTMLButtonElement>('result-home')
 
-for (const el of [$('code'), $('code2'), $('join-code')]) el.textContent = roomCode
 
 // ---- network state ----
 
@@ -140,7 +143,7 @@ function onState(s: Snapshot) {
   }
 }
 
-const EV_DELAY = isHost ? 0 : 55
+let evDelay = 55
 
 function applyEvent(e: ServerEvent) {
   switch (e.t) {
@@ -171,25 +174,22 @@ function applyEvent(e: ServerEvent) {
 }
 
 let net: Net | null = null
-if (hasRoom) {
-  net = new Net({
-    state: onState,
-    event: (e) => {
-      if (EV_DELAY > 0) setTimeout(() => applyEvent(e), EV_DELAY)
-      else applyEvent(e)
-    },
-    err: (msg) => {
-      errMsg = msg
-    },
-    status: (online) => {
-      netOnline = online
-    },
-    you: (side) => {
-      localSide = side
-      pred = null
-    },
-  })
-  if (!isHost) net.join(deviceId())
+const netHandlers = {
+  state: onState,
+  event: (e: ServerEvent) => {
+    if (evDelay > 0) setTimeout(() => applyEvent(e), evDelay)
+    else applyEvent(e)
+  },
+  err: (msg: string) => {
+    errMsg = msg
+  },
+  status: (online: boolean) => {
+    netOnline = online
+  },
+  you: (side: Side) => {
+    localSide = side
+    pred = null
+  },
 }
 
 // ---- panels / QR ----
@@ -349,9 +349,84 @@ function updateOverlay(now: number) {
 
 // ---- buttons ----
 
+function resetRoomState() {
+  snaps = []
+  latest = null
+  pred = null
+  netOnline = false
+  everOnline = false
+  errMsg = ''
+  lastPhase = null
+  joinedAt = performance.now()
+  lastSent = ''
+  lastSend = 0
+  controls.reset()
+  fx.reset()
+  sfx.stopMusic()
+  sfx.engine(false)
+  document.body.classList.remove('playing')
+  lastPlaying = false
+  joinUrlCache = null
+  qrToken++
+  titlePlayed = false
+}
+
+function closeNet() {
+  net?.destroy()
+  net = null
+}
+
+function leaveRoom() {
+  closeNet()
+  resetRoomState()
+  isHost = false
+  roomCode = ''
+  hasRoom = false
+  localSide = 1
+  evDelay = 55
+  codeInput.value = ''
+  codeErr.hidden = true
+}
+
+function enterRoom(code: string, host: boolean) {
+  closeNet()
+  resetRoomState()
+  roomCode = code
+  isHost = host
+  hasRoom = true
+  localSide = host ? 0 : 1
+  evDelay = host ? 0 : 55
+  for (const el of [$('code'), $('code2'), $('join-code')]) el.textContent = code
+  codeInput.value = ''
+  codeErr.hidden = true
+  codeInput.blur()
+  net = new Net(code, host, netHandlers)
+  if (!host) net.join(deviceId())
+  showPanel(host ? 'lobby' : 'connect')
+}
+
+function syncFromLocation() {
+  const r = parseRoom()
+  if (!r.code) {
+    if (hasRoom) leaveRoom()
+    homeMode = 'home'
+    showPanel('home')
+    return
+  }
+  if (hasRoom && roomCode === r.code && isHost === r.host) return
+  enterRoom(r.code, r.host)
+}
+
+function navigate(url: string) {
+  history.pushState(null, '', url)
+  syncFromLocation()
+}
+
+addEventListener('popstate', () => syncFromLocation())
+
 function goHome() {
   sfx.ui()
-  location.href = homeUrl()
+  navigate(homeUrl())
 }
 
 function submitCode() {
@@ -364,13 +439,13 @@ function submitCode() {
   codeErr.hidden = true
   sfx.unlock()
   sfx.ui()
-  location.href = joinUrlFor(code)
+  navigate(joinUrlFor(code))
 }
 
 homeHost.addEventListener('click', () => {
   sfx.unlock()
   sfx.ui()
-  location.href = hostUrl()
+  navigate(newHostUrl())
 })
 homeJoin.addEventListener('click', () => {
   sfx.unlock()
@@ -394,7 +469,7 @@ codeInput.addEventListener('input', () => {
 codeInput.addEventListener('keydown', (e) => {
   if (e.key === 'Enter') submitCode()
 })
-for (const btn of [lobbyHome, waitHome, connectHome, pauseHome]) btn.addEventListener('click', goHome)
+for (const btn of [lobbyHome, waitHome, connectHome, pauseHome, resultHome]) btn.addEventListener('click', goHome)
 
 function updateMuteIcon() {
   const m = sfx.muted
@@ -674,5 +749,6 @@ function frame(now: number) {
 
 // Wait for the sprite/background images (tiny local assets), then start drawing.
 await artReady
+syncFromLocation()
 renderer.draw(null, localSide, performance.now() / 1000, fx)
 requestAnimationFrame(frame)

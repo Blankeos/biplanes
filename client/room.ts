@@ -1,27 +1,25 @@
-// A duel is a short room code in the URL (?r=ABCD). A bare URL shows the home screen:
-// host a new room (code generated, kept in the address bar) or type a friend's code to join.
+// Room codes live in the URL (?r=ABCD). Navigation is client-side (history.pushState): no page reloads.
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ'
+const HOST_KEY = 'biplanes:host:'
 
-function make() {
+export function makeRoomCode(): string {
   const b = crypto.getRandomValues(new Uint8Array(4))
   return Array.from(b, (x) => ALPHABET[x % ALPHABET.length]).join('')
 }
 
-const HOST_KEY = 'biplanes:host:'
+export function hostKey(code: string): string {
+  return HOST_KEY + code
+}
 
-export const { roomCode, isHost, hasRoom } = (() => {
-  const url = new URL(location.href)
-  const code = (url.searchParams.get('r') ?? '').toUpperCase()
-  if (!/^[A-Z0-9]{3,8}$/.test(code)) return { roomCode: '', isHost: false, hasRoom: false }
-  const host = sessionStorage.getItem(HOST_KEY + code) === '1'
-  return { roomCode: code, isHost: host, hasRoom: true }
-})()
+export function isHostCode(code: string): boolean {
+  return sessionStorage.getItem(HOST_KEY + code) === '1'
+}
 
-/** Make a fresh room code, remember that this tab is its host, and return the URL to open. */
-export function hostUrl(): string {
-  const code = make()
+/** Make a fresh room code, remember this tab is its host, and return its URL. */
+export function newHostUrl(): string {
+  const code = makeRoomCode()
   sessionStorage.setItem(HOST_KEY + code, '1')
-  return `${location.origin}${location.pathname}?r=${code}`
+  return joinUrlFor(code)
 }
 
 export function joinUrlFor(code: string): string {
@@ -30,4 +28,12 @@ export function joinUrlFor(code: string): string {
 
 export function homeUrl(): string {
   return location.pathname
+}
+
+/** Read the current URL: room code (or null for home) and whether this tab hosts it. */
+export function parseRoom(): { code: string | null; host: boolean } {
+  const url = new URL(location.href)
+  const code = (url.searchParams.get('r') ?? '').toUpperCase()
+  if (!/^[A-Z0-9]{3,8}$/.test(code)) return { code: null, host: false }
+  return { code, host: isHostCode(code) }
 }

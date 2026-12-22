@@ -342,6 +342,9 @@ button:focus-visible {
 #panel-join .btn-row {
   margin-top: 16px;
 }
+#result-home {
+  margin-top: 10px;
+}
 
 /* ---- host lobby: QR + room info, primary START, then equal secondary buttons ---- */
 .panel-lobby {
