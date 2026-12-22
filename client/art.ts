@@ -74,7 +74,8 @@ function keyMagenta(c: HTMLCanvasElement) {
     const r = a[i]!
     const g = a[i + 1]!
     const b = a[i + 2]!
-    if (r > 180 && g < 100 && b > 180) a[i + 3] = 0
+    // Only the pure magenta key colour (#ff00ff), never the purple plane (#b800b8).
+    if (r > 230 && g < 50 && b > 230) a[i + 3] = 0
   }
   ctx.putImageData(d, 0, 0)
 }

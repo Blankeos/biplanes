@@ -135,7 +135,8 @@ export class Renderer {
     // green + purple loop in place
     const loop = (cx: number, cy: number, r: number, a: number) => ({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, ang: a + Math.PI / 2 })
     const g = loop(82, 146, 16, time * 2.4)
-    const pu = loop(176, 146, 16, -time * 2.1 + 2)
+    const puA = -time * 2.1 + 2
+    const pu = { x: 176 + Math.cos(puA) * 16, y: 146 + Math.sin(puA) * 16, ang: puA - Math.PI / 2 }
     drawPlane(ctx, 2, g.ang, (Math.floor(time * 30 + 1) % 2) as 0 | 1, g.x, g.y)
     drawPlane(ctx, 3, pu.ang, (Math.floor(time * 30) % 2) as 0 | 1, pu.x, pu.y)
 
