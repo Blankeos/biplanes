@@ -10,7 +10,8 @@ Open the live URL on one phone (RED, the host), then scan the QR with up to 3 mo
 
 - **Fly:** drag the left pad (or arrows / WASD). The plane always flies forward and turns toward the pad direction — hold a direction to loop and paint a smoke ring.
 - **Shoot:** hold FIRE (or Space / J).
-- **Wrap:** fly, drift or shoot off any edge of the arena and you come back on the opposite side.
+- **Wrap:** planes wrap left/right and off the top to just above the ground. Bullets wrap left/right but stop at the top and ground.
+- **Crash:** flying down into the ground explodes your plane, bails out the pilot and costs you a point (never below 0).
 - **Rules:** 3 hits downs a plane; the pilot bails out and parachutes down to the ground. First to **5 kills** wins. Downed planes respawn with a short shield.
 - **Mid-match joins** watch as spectators until the next round. If a pilot drops, a 2-player duel pauses until they reconnect; with 3-4 pilots the rest of the dogfight carries on.
 

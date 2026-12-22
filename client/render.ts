@@ -1,6 +1,6 @@
 // Canvas renderer: everything is drawn on a 256x192 pixel grid and scaled up with image-rendering: pixelated.
 import { GROUND_Y, HUD_H, PLAY, WORLD, type BulletView, type Phase, type PilotView, type PlaneView, type Side } from '../shared/protocol'
-import { PLAY_H, SPAWNS } from '../shared/physics'
+import { CRASH_Y, PLAY_H, SPAWNS } from '../shared/physics'
 import { SIDE_COLORS, SIDE_LIST, drawHeart, drawMiniPlane, drawPilot, drawPlane, PAL } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
@@ -124,13 +124,15 @@ function paintBackground(): HTMLCanvasElement {
 }
 
 /** Draw something at its wrapped copies when it sits near an edge, so wrapping looks continuous. */
-function wrapOffsets(x: number, y: number): { dx: number; dy: number }[] {
+function wrapOffsets(x: number, y: number, vertical = true): { dx: number; dy: number }[] {
   const xs = [0]
   if (x < 18) xs.push(W)
   else if (x > W - 18) xs.push(-W)
   const ys = [0]
-  if (y < PLAY.y0 + 18) ys.push(PLAY_H)
-  else if (y > PLAY.y1 - 18) ys.push(-PLAY_H)
+  if (vertical) {
+    if (y < PLAY.y0 + 18) ys.push(PLAY_H)
+    else if (y > CRASH_Y - 18) ys.push(-PLAY_H)
+  }
   const out: { dx: number; dy: number }[] = []
   for (const dx of xs) for (const dy of ys) out.push({ dx, dy })
   return out
@@ -212,7 +214,7 @@ export class Renderer {
       const len = Math.hypot(b.vx, b.vy) || 1
       const ux = b.vx / len
       const uy = b.vy / len
-      for (const off of wrapOffsets(b.x, b.y)) {
+      for (const off of wrapOffsets(b.x, b.y, false)) {
         const bx = Math.round(b.x + off.dx)
         const by = Math.round(b.y + off.dy)
         ctx.fillStyle = c.main
@@ -226,7 +228,7 @@ export class Renderer {
 
     // pilots + parachutes
     for (const p of view.pilots) {
-      for (const off of wrapOffsets(p.x, p.y)) {
+      for (const off of wrapOffsets(p.x, p.y, false)) {
         drawPilot(ctx, { ...p, x: p.x + off.dx, y: p.y + off.dy }, time)
       }
     }

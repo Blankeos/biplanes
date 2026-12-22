@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
 import { GROUND_Y, NO_INPUT, PLAY, WORLD, type Input, type ServerEvent, type ServerMsg, type Side, type Snapshot } from '../shared/protocol'
-import { HIT_R, SPAWNS, torusDist, wrapX, wrapY } from '../shared/physics'
+import { CRASH_Y, HIT_R, SPAWNS, torusDist, wrapX, wrapY } from '../shared/physics'
 
 type Rig = { game: Game; states: Snapshot[]; events: ServerEvent[]; sent: { to: Side; msg: ServerMsg }[] }
 
@@ -84,13 +84,14 @@ describe('biplanes game', () => {
     stepFor(r.game, 0.2)
     expect(p.y).toBeLessThan(y0)
 
-    // wrapping: push across every edge
+    // wrapping: left/right and top-to-bottom (the bottom edge is solid ground)
     p.x = WORLD.w - 1
     p.y = PLAY.y0 + 1
     p.angle = -Math.PI / 4
     stepFor(r.game, 0.05)
     expect(p.x).toBeLessThan(10)
-    expect(p.y).toBeGreaterThan(PLAY.y1 - 20)
+    expect(p.y).toBeGreaterThan(130)
+    expect(p.y).toBeLessThan(CRASH_Y)
   })
 
   test('holding fire shoots along the heading on a cooldown; stale input stops firing', () => {
@@ -254,11 +255,43 @@ describe('biplanes game', () => {
     expect(r.game.activeSides()).toEqual([0, 1, 2])
   })
 
+  test('flying down into the ground crashes: explosion, pilot, point lost, respawn', () => {
+    const r = rig({ scoreToWin: 99 })
+    begin(r)
+    r.game.scores[0] = 2
+    const p = place(r.game, 0, 100, CRASH_Y - 4, Math.PI / 2)
+    stepFor(r.game, 0.2)
+    expect(p.alive).toBe(false)
+    expect(r.events.some((e) => e.t === 'boom' && e.side === 0)).toBe(true)
+    expect(r.game.scores[0]).toBe(1)
+    expect(r.game.scores[1]).toBe(0)
+    expect(r.game.pilots.length).toBe(1)
+    expect(r.game.pilots[0]!.side).toBe(0)
+    expect(r.game.pilots[0]!.chute).toBe(true)
+    // crashing at zero never goes negative
+    stepFor(r.game, r.game.opts.respawnTime + 0.1)
+    expect(p.alive).toBe(true)
+    r.game.scores[0] = 0
+    p.y = CRASH_Y - 2
+    p.angle = Math.PI / 2
+    stepFor(r.game, 0.15)
+    expect(r.game.scores[0]).toBe(0)
+  })
+
+  test('bullets stop at the ground and at the top instead of wrapping vertically', () => {
+    const r = rig()
+    begin(r)
+    place(r.game, 0, 100, 100, Math.PI / 2)
+    input(r.game, 0, { f: 1 })
+    stepFor(r.game, 0.5)
+    // a bullet fired straight down reaches the ground and is removed
+    expect(r.game.bullets.every((b) => b.y < GROUND_Y - 1)).toBe(true)
+  })
+
   test('wrap helpers keep values inside the play field', () => {
     expect(wrapX(-1)).toBe(WORLD.w - 1)
     expect(wrapX(WORLD.w + 5)).toBe(5)
-    expect(wrapY(PLAY.y0 - 1)).toBe(PLAY.y1 - 1)
-    expect(wrapY(PLAY.y1 + 1)).toBe(PLAY.y0 + 1)
+    expect(wrapY(PLAY.y0 - 1)).toBe(CRASH_Y - 1)
     expect(HIT_R).toBeGreaterThan(0)
     expect(GROUND_Y).toBeGreaterThan(150)
   })

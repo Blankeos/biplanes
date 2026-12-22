@@ -1,7 +1,7 @@
 // Top-down flight physics in a sideways-view arena: steer toward the pad direction and the
 // plane always flies forward, wrapping around every edge. Shared by the host simulation and
 // the client's local prediction, so keep both in sync.
-import { PLAY, WORLD, type Input, type PlaneView, type Side } from './protocol'
+import { GROUND_Y, PLAY, WORLD, type Input, type PlaneView, type Side } from './protocol'
 
 export const HIT_R = 9
 export const PLANE_W = 26
@@ -12,7 +12,10 @@ export const BULLET_SPEED = 230
 export const BULLET_LIFE = 1.7
 
 export const PLAY_W = PLAY.x1 - PLAY.x0
-export const PLAY_H = PLAY.y1 - PLAY.y0
+/** The plane's body touches the ground here: flying into it is a crash. */
+export const CRASH_Y = GROUND_Y - 6
+/** Vertical wrap span: top edge wraps to just above the crash line (bottom edge does not wrap). */
+export const PLAY_H = CRASH_Y - PLAY.y0
 
 export const SPAWNS: Record<Side, { x: number; y: number; angle: number }> = {
   0: { x: 42, y: 100, angle: 0 },
@@ -37,6 +40,14 @@ export function wrapY(y: number): number {
 export function wrapPoint(p: { x: number; y: number }) {
   p.x = wrapX(p.x)
   p.y = wrapY(p.y)
+}
+
+/** Bullet/plane hit distance: wraps horizontally only (bullets die at the top and ground). */
+export function hitDist(ax: number, ay: number, bx: number, by: number): number {
+  let dx = bx - ax
+  if (dx > PLAY_W / 2) dx -= PLAY_W
+  else if (dx < -PLAY_W / 2) dx += PLAY_W
+  return Math.hypot(dx, by - ay)
 }
 
 /** Shortest vector from a to b on the wrapping arena. */
@@ -107,7 +118,9 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.vy = Math.sin(p.angle) * SPEED
   p.x += p.vx * dt
   p.y += p.vy * dt
-  wrapPoint(p)
+  // Wrap left/right and top-to-bottom; the ground at the bottom is solid (Game crashes the plane).
+  p.x = wrapX(p.x)
+  if (p.y < PLAY.y0) p.y += PLAY_H
 }
 
 export function clonePlane(p: PlaneView): PlaneView {

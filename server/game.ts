@@ -2,6 +2,7 @@
 import {
   GROUND_Y,
   NO_INPUT,
+  PLAY,
   type BulletView,
   type ClientMsg,
   type Input,
@@ -15,13 +16,13 @@ import {
 } from '../shared/protocol'
 import {
   BULLET_LIFE,
+  CRASH_Y,
   HIT_R,
   clonePlane,
+  hitDist,
   makePlane,
   respawnPlane,
   stepPlane,
-  torusDist,
-  wrapPoint,
   wrapX,
   wrapY,
 } from '../shared/physics'
@@ -225,10 +226,7 @@ export class Game {
     }
 
     if (this.phase === 'over') {
-      for (const side of SIDES) {
-        const p = this.planes[side]!
-        if (p.active && p.alive) stepPlane(p, NO_INPUT, dt)
-      }
+      // Freeze the planes behind the result panel; pilots still drift down.
       this.updatePilots(dt)
       return
     }
@@ -244,6 +242,7 @@ export class Game {
       if (!p.active) continue
       if (p.alive) {
         stepPlane(p, this.inputs[side]!, dt)
+        if (p.y >= CRASH_Y) this.crash(side, p)
       } else {
         p.respawn -= dt
         if (p.respawn <= 0) {
@@ -273,14 +272,13 @@ export class Game {
       this.emit({ t: 'shoot', side, x: round(bx), y: round(by), angle: round(ang, 3) })
     }
 
-    // Bullets fly straight and wrap around the arena too
+    // Bullets wrap left/right but stop at the top and the ground
     const kept: BulletView[] = []
     for (const b of this.bullets) {
-      b.x += b.vx * dt
+      b.x = wrapX(b.x + b.vx * dt)
       b.y += b.vy * dt
-      wrapPoint(b)
       b.life -= dt
-      if (b.life <= 0) continue
+      if (b.life <= 0 || b.y < PLAY.y0 - 4 || b.y >= GROUND_Y - 1) continue
       kept.push(b)
     }
     this.bullets = kept
@@ -294,7 +292,7 @@ export class Game {
         if (side === b.side) continue
         const p = this.planes[side]!
         if (!p.active || !p.alive) continue
-        if (torusDist(b.x, b.y, p.x, p.y) > HIT_R) continue
+        if (hitDist(b.x, b.y, p.x, p.y) > HIT_R) continue
         consumed = true
         if (p.invuln > 0) break // absorbed by spawn shield, no damage
         p.hp -= 1
@@ -329,6 +327,23 @@ export class Game {
     if (!won) this.bullets = alive
 
     this.updatePilots(dt)
+  }
+
+  /** Flying into the ground: big explosion, bail out, and lose a point (never below zero). */
+  private crash(side: Side, p: PlaneView) {
+    const px = p.x
+    const py = CRASH_Y
+    const pvx = p.vx
+    const pvy = p.vy
+    p.y = CRASH_Y
+    p.hp = 0
+    p.alive = false
+    p.respawn = this.opts.respawnTime
+    p.vx = 0
+    p.vy = 0
+    this.spawnPilot(side, px, py, pvx, pvy)
+    this.emit({ t: 'boom', side, x: round(px), y: round(py) })
+    this.scores[side] = Math.max(0, (this.scores[side] ?? 0) - 1)
   }
 
   private spawnPilot(side: Side, x: number, y: number, vx: number, vy: number) {
