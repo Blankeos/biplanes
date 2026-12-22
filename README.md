@@ -6,13 +6,13 @@ Inspired by **Bluetooth Biplanes** (Morpheme, 2004): top-down flight physics in 
 
 ## Play
 
-Open the live URL: tap **HOST GAME** on one phone (RED), then let up to 3 more phones scan the QR, tap SHARE LINK, or open the URL and tap **JOIN WITH CODE** to type the room code (BLUE / GREEN / PURPLE). The host taps **START** once at least 2 pilots are in. Every lobby/wait/result screen has a **HOME** button to go back and enter another code — navigation is client-side, no page reloads.
+Open the live URL: tap **HOST GAME** on one phone (RED), then let up to 3 more phones scan the QR, tap SHARE LINK, or open the URL and tap **JOIN WITH CODE** to type the room code (BLUE / GREEN / PURPLE). The host taps **START** once at least 2 pilots are in. Tap the room code to copy it. Every lobby/wait/result screen has a **HOME** button, and during a match the exit button next to mute asks before leaving — navigation is client-side, no page reloads.
 
 - **Fly:** drag the left pad (or arrows / WASD). The plane always flies forward and turns toward the pad direction — hold a direction to loop and paint a smoke ring.
 - **Shoot:** hold FIRE (or Space / J).
 - **Edges:** planes wrap left/right; the top edge bounces you back down; bullets wrap left/right but stop at the top and ground.
 - **Crash:** flying down into the ground explodes your plane, bails out the pilot and costs you a point (never below 0).
-- **Rules:** 3 hits downs a plane; the pilot bails out and parachutes down to the ground. First to **5 kills** wins. Downed planes respawn with a short shield.
+- **Rules:** 3 hits downs a plane; the pilot bails out and parachutes down to the ground. Shooting a parachuting pilot pops the chute for a bonus point. First to **5 points** wins. Downed planes respawn with a short shield.
 - **Mid-match joins** watch as spectators until the next round. If a pilot drops, a 2-player duel pauses until they reconnect; with 3-4 pilots the rest of the dogfight carries on.
 
 Same Wi-Fi is the most reliable path (no NAT in the way); across networks it works only when direct hole-punching succeeds.

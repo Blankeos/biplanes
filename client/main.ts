@@ -53,6 +53,7 @@ const panels = {
   connect: $<HTMLDivElement>('panel-connect'),
   result: $<HTMLDivElement>('panel-result'),
   pause: $<HTMLDivElement>('panel-pause'),
+  leave: $<HTMLDivElement>('panel-leave'),
 }
 const qr = $<HTMLCanvasElement>('qr')
 const qr2 = $<HTMLCanvasElement>('qr2')
@@ -81,6 +82,10 @@ const waitHome = $<HTMLButtonElement>('wait-home')
 const connectHome = $<HTMLButtonElement>('connect-home')
 const pauseHome = $<HTMLButtonElement>('pause-home')
 const resultHome = $<HTMLButtonElement>('result-home')
+const codeEl = $<HTMLButtonElement>('code')
+const leaveBtn = $<HTMLButtonElement>('leave')
+const leaveStay = $<HTMLButtonElement>('leave-stay')
+const leaveGo = $<HTMLButtonElement>('leave-go')
 
 
 // ---- network state ----
@@ -145,6 +150,14 @@ function onState(s: Snapshot) {
 
 let evDelay = 55
 
+/** Tiny haptic thump on supported phones; skipped when reduced motion is requested. */
+function buzz(pattern: number | number[]) {
+  try {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    navigator.vibrate?.(pattern)
+  } catch {}
+}
+
 function applyEvent(e: ServerEvent) {
   switch (e.t) {
     case 'shoot': {
@@ -156,11 +169,18 @@ function applyEvent(e: ServerEvent) {
       if (e.hp > 0) {
         sfx.hit()
         fx.hit(e.x, e.y)
+        if (e.on === localSide) buzz(25)
       }
       break
     case 'boom':
       sfx.boom()
       fx.boom(e.x, e.y)
+      if (e.side === localSide) buzz([40, 35, 80])
+      break
+    case 'pop':
+      sfx.pop()
+      fx.hit(e.x, e.y)
+      if (e.on === localSide || e.side === localSide) buzz(18)
       break
     case 'spawn':
       sfx.spawn()
@@ -266,6 +286,9 @@ function playersHTML(s: Snapshot): string {
   return out.join('')
 }
 
+let leaveConfirm = false
+let codeCopiedUntil = 0
+let codeCopyFailed = false
 let currentPanel: keyof typeof panels | null = null
 function showPanel(name: keyof typeof panels | null) {
   if (name === currentPanel) return
@@ -298,6 +321,10 @@ function updateOverlay(now: number) {
     else if (s.phase === 'wait') panel = 'wait'
     else if (s.phase === 'over') panel = 'result'
   }
+  if (leaveConfirm) {
+    if (panel === null && s && (s.phase === 'count' || s.phase === 'play')) panel = 'leave'
+    else if (panel !== null) leaveConfirm = false
+  }
   showPanel(panel)
 
   if (panel === 'lobby' && s) {
@@ -306,8 +333,13 @@ function updateOverlay(now: number) {
     setText(lobbyCount, `${n}/${MAX_PLAYERS} PILOTS`)
     startBtn.disabled = n < 2
     setText(startBtn, n < 2 ? 'NEED 2+ PILOTS' : 'START')
-    setText(lobbyWait, n < 2 ? 'WAITING...' : 'READY TO START')
-    lobbyWait.classList.toggle('blink', n < 2)
+    if (now < codeCopiedUntil) {
+      setText(lobbyWait, codeCopyFailed ? 'COPY FAILED' : 'CODE COPIED!')
+      lobbyWait.classList.remove('blink')
+    } else {
+      setText(lobbyWait, n < 2 ? 'WAITING...' : 'READY TO START')
+      lobbyWait.classList.toggle('blink', n < 2)
+    }
   }
 
   if (panel === 'wait' && s) {
@@ -368,10 +400,15 @@ function resetRoomState() {
   sfx.stopMusic()
   sfx.engine(false)
   document.body.classList.remove('playing')
+  document.body.classList.remove('inmatch')
   lastPlaying = false
+  lastInmatch = false
   joinUrlCache = null
   qrToken++
   titlePlayed = false
+  leaveConfirm = false
+  codeCopiedUntil = 0
+  codeCopyFailed = false
 }
 
 function closeNet() {
@@ -481,6 +518,40 @@ codeInput.addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') codeBack.click()
 })
 for (const btn of [lobbyHome, waitHome, connectHome, pauseHome, resultHome]) btn.addEventListener('click', goHome)
+
+codeEl.addEventListener('click', async () => {
+  if (!roomCode) return
+  sfx.unlock()
+  sfx.ui()
+  try {
+    await navigator.clipboard.writeText(roomCode)
+    codeCopyFailed = false
+  } catch {
+    codeCopyFailed = true
+  }
+  codeCopiedUntil = performance.now() + 1400
+})
+
+leaveBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/></svg>`
+leaveBtn.addEventListener('click', () => {
+  sfx.unlock()
+  sfx.ui()
+  controls.reset()
+  leaveConfirm = true
+  showPanel('leave')
+})
+leaveStay.addEventListener('click', () => {
+  sfx.ui()
+  leaveConfirm = false
+  updateOverlay(performance.now())
+})
+leaveGo.addEventListener('click', () => {
+  leaveConfirm = false
+  goHome()
+})
+addEventListener('keydown', (e: KeyboardEvent) => {
+  if (e.key === 'Escape' && leaveConfirm) leaveStay.click()
+})
 
 function updateMuteIcon() {
   const m = sfx.muted
@@ -703,6 +774,7 @@ function buildView(now: number): ViewState | null {
 let last = performance.now()
 let titlePlayed = false
 let lastPlaying = false
+let lastInmatch = false
 
 function syncAudio() {
   const s = latest
@@ -753,6 +825,11 @@ function frame(now: number) {
     lastPlaying = playing
     document.body.classList.toggle('playing', playing)
     if (!playing) controls.reset()
+  }
+  const inmatch = !!latest && (latest.phase === 'count' || latest.phase === 'play') && (isHost || netOnline)
+  if (inmatch !== lastInmatch) {
+    lastInmatch = inmatch
+    document.body.classList.toggle('inmatch', inmatch)
   }
 
   requestAnimationFrame(frame)

@@ -21,6 +21,7 @@
     <div id="app">
       <div id="stage">
         <canvas id="game" width="256" height="192" aria-label="Biplanes game"></canvas>
+        <button id="leave" type="button" aria-label="leave match"></button>
         <button id="mute" type="button" aria-label="mute sound"></button>
       </div>
 
@@ -74,7 +75,7 @@
             <div class="qr-wrap"><canvas id="qr"></canvas></div>
             <div class="lobby-info">
               <div class="room-label">ROOM</div>
-              <div class="code" id="code"></div>
+              <button class="code code-copy" id="code" type="button" aria-label="copy room code" title="Copy room code"></button>
               <div class="players" id="lobby-players"></div>
               <div class="count" id="lobby-count">1/4 PILOTS</div>
               <div id="lobby-wait" class="status blink">WAITING...</div>
@@ -110,6 +111,15 @@
           <div id="result-note" class="hint"></div>
           <button id="rematch" class="btn btn-wide" type="button">REMATCH</button>
           <button id="result-home" class="btn btn-small btn-wide" type="button">HOME</button>
+        </div>
+
+        <div id="panel-leave" class="panel" hidden>
+          <div class="kicker">LEAVE MATCH?</div>
+          <div class="hint leave-hint">YOU WILL DROP OUT OF THE DOGFIGHT</div>
+          <div class="btn-row">
+            <button id="leave-stay" class="btn" type="button">STAY</button>
+            <button id="leave-go" class="btn btn-small" type="button">LEAVE</button>
+          </div>
         </div>
 
         <div id="panel-pause" class="panel" hidden>
