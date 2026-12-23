@@ -382,6 +382,20 @@ describe('bailing out', () => {
     expect(r.events.filter((e) => e.t === 'eject' || e.t === 'chute').map((e) => e.t)).toEqual(['eject', 'chute'])
   })
 
+  test('the stick steers a drifting pilot either way', () => {
+    for (const way of [-1, 1]) {
+      const r = rig()
+      begin(r)
+      place(r, 0, 60, 60, Math.PI / 2)
+      eject(r, 0)
+      eject(r, 0)
+      const pilot = r.game.pilots[0]!
+      input(r, 0, { a: headingOf(way, 0) })
+      stepFor(r, 1.5)
+      expect(wrapDx(60, pilot.x) * way).toBeGreaterThan(25)
+    }
+  })
+
   test('there is nothing to bail out of on the runway', () => {
     const r = rig()
     begin(r)

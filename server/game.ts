@@ -235,7 +235,7 @@ export class Game implements World {
       }
     } else if (this.phase === 'over') {
       // The planes freeze behind the result; pilots still drift down.
-      this.pilots = this.pilots.filter((p) => stepPilot(p, DT))
+      this.pilots = this.pilots.filter((p) => stepPilot(p, NO_INPUT, DT))
     } else if (this.phase === 'play') {
       this.play()
     }

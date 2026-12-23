@@ -159,14 +159,20 @@ function bailOut(side: Side, p: PlaneView): PilotView {
   return { side, x: p.x, y: p.y, vx, vy, chute: false, popped: false, landed: false, age: 0 }
 }
 
-/** Fall, sway down under the chute, land; false once the landed pilot has left. */
-export function stepPilot(p: PilotView, dt: number): boolean {
+/** How far left or right the stick leans, -1..1. */
+const lean = (input: Input) => (input.a < 0 ? 0 : Math.cos((input.a / HEADINGS) * TAU))
+
+/** Fall, or drift under the chute, wherever the stick leans; false once the landed pilot has left. */
+export function stepPilot(p: PilotView, input: Input, dt: number): boolean {
   p.age += dt
   if (p.landed) return p.age <= 1.1
   if (p.chute) {
-    p.vy += (26 - p.vy) * Math.min(1, 6 * dt)
-    p.vx = Math.sin(p.age * 3 + p.side) * 14
-  } else p.vy += 170 * dt
+    p.vy += (28 - p.vy) * Math.min(1, 6 * dt)
+    p.vx += (lean(input) * 36 - p.vx) * Math.min(1, 4 * dt)
+  } else {
+    p.vy += 170 * dt
+    p.vx += lean(input) * 60 * dt
+  }
   p.x = wrapX(p.x + p.vx * dt)
   p.y += p.vy * dt
   if (p.y >= GROUND_Y) {
@@ -210,7 +216,7 @@ export function stepWorld(w: World, inputs: readonly Input[], dt: number, tell: 
     tell(side, { did: 'shoot', bullet: { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE } })
   })
   w.bullets = w.bullets.filter((b) => stepBullet(b, dt))
-  w.pilots = w.pilots.filter((p) => stepPilot(p, dt))
+  w.pilots = w.pilots.filter((p) => stepPilot(p, inputs[p.side]!, dt))
 }
 
 /** Is this point inside the plane's fuselage? Works across the wrapping sides. */
