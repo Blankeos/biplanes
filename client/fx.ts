@@ -1,6 +1,6 @@
 // Smoke, sparks, explosions and confetti. Purely visual, and each phone makes its own.
 // No transparency: things fade by shrinking and stepping through fixed colours.
-import type { PlaneView, Side } from '../shared/protocol'
+import { START_HP, type PlaneView, type Side } from '../shared/protocol'
 import { normAngle } from '../shared/physics'
 import { PAL, SIDE_COLORS } from './art'
 import { drawText } from './font'
@@ -107,7 +107,7 @@ export class Fx {
 
   isStruck = (side: Side) => this.struck[side]! > 0
 
-  /** Vapour behind a hard turn, soot behind a plane on its last heart. Level flight leaves the sky clean. */
+  /** Vapour behind a hard turn, smoke after the first hit, fire after the second. A healthy plane flying level leaves the sky clean. */
   private trail(dt: number, planes: readonly PlaneView[]) {
     planes.forEach((p, i) => {
       const side = i as Side
@@ -116,22 +116,24 @@ export class Fx {
       const jumped = !prev || Math.abs(p.x - prev.x) > 80 || Math.abs(p.y - prev.y) > 80
       const turning = !jumped && Math.abs(normAngle(p.angle - prev.angle)) / dt > 1.6
       const wait = (prev?.wait ?? 0) - dt
-      const soot = p.hp <= 1
-      const puff = !jumped && wait <= 0 && (soot || turning)
-      this.trails.set(side, { x: p.x, y: p.y, angle: p.angle, wait: puff ? 0.035 : wait })
+      const hurt = START_HP - p.hp
+      const puff = !jumped && wait <= 0 && (hurt > 0 || turning)
+      this.trails.set(side, { x: p.x, y: p.y, angle: p.angle, wait: puff ? (hurt === 1 ? 0.07 : 0.035) : wait })
       if (!puff) return
-      const max = soot ? 0.9 : 0.6
+      const max = hurt ? 0.5 + hurt * 0.2 : 0.6
+      const bit = { x: p.x - Math.cos(p.angle) * 14, y: p.y - Math.sin(p.angle) * 14, vx: rnd(-4, 4), gravity: 0 }
       this.smoke.push({
-        x: p.x - Math.cos(p.angle) * 14,
-        y: p.y - Math.sin(p.angle) * 14,
-        vx: rnd(-4, 4),
-        vy: soot ? rnd(-14, -4) : rnd(-3, 3),
-        gravity: 0,
+        ...bit,
+        vy: hurt ? rnd(-14, -4) : rnd(-3, 3),
         life: max,
         max,
-        size: soot ? [3, 4, 3, 2] : [3, 3, 2, 1],
-        color: soot ? SOOT : TRAIL,
+        size: hurt > 1 ? [3, 4, 3, 2] : [3, 3, 2, 1],
+        color: hurt ? SOOT : TRAIL,
       })
+      // The engine burns: flames lick back over the fuselage.
+      if (hurt < 2) return
+      const along = rnd(2, 9)
+      this.sparks.push({ ...bit, x: p.x + Math.cos(p.angle) * along, y: p.y + Math.sin(p.angle) * along - 2, vy: rnd(-30, -12), life: 0.28, max: 0.28, size: [4, 3, 2, 1], color: [PAL.yellow, PAL.amber, PAL.red, PAL.maroon] })
     })
   }
 
