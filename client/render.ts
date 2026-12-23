@@ -1,21 +1,12 @@
 // Canvas renderer: everything is drawn on a 256x192 pixel grid and scaled up with image-rendering: pixelated.
-import { GROUND_Y, HUD_H, WORLD, type BulletView, type Phase, type PilotView, type PlaneView, type Side } from '../shared/protocol'
+import { GROUND_Y, HUD_H, SIDES, WORLD, type Side, type Snapshot, type World } from '../shared/protocol'
 import { SPAWNS } from '../shared/physics'
-import { HOUSE_SIZE, SIDE_COLORS, SIDE_LIST, bgImage, cloudsImage, drawHeart, drawHouse, drawMiniPlane, drawPilot, drawPlane, PAL } from './art'
+import { HOUSE_SIZE, SIDE_COLORS, bgImage, cloudsImage, drawHeart, drawHouse, drawMiniPlane, drawPilot, drawPlane, PAL } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
 
-export interface ViewState {
-  phase: Phase
-  count: number
-  planes: PlaneView[]
-  bullets: BulletView[]
-  pilots: PilotView[]
-  scores: number[]
-  winner: Side | null
-  connected: boolean[]
-  active: boolean[]
-}
+/** The rules part comes from the newest snapshot, the moving part from wherever we are between snapshots. */
+export type ViewState = Omit<Snapshot, keyof World> & World
 
 const W = WORLD.w
 const H = WORLD.h
@@ -54,6 +45,8 @@ export class Renderer {
   private birds: Bird[] = []
   private flockTimer = 5
   private lastT = 0
+  /** Planes roll upright a little after they turn around, so flying straight up never flickers. */
+  private flipped = [false, true, false, false]
 
   constructor(private canvas: HTMLCanvasElement) {
     // A few random farmhouses along the horizon, like the original BT Biplanes.
@@ -185,7 +178,7 @@ export class Renderer {
     }
 
     // planes
-    for (const side of SIDE_LIST) {
+    for (const side of SIDES) {
       const p = view.planes[side]
       if (!p || !p.active) continue
       if (!p.alive) {
@@ -198,17 +191,18 @@ export class Renderer {
         }
         continue
       }
-      if (p.invuln > 0 && Math.floor(time * 18) % 2 === 0) continue
-      const frame = (Math.floor(time * 30) % 2) as 0 | 1
-      for (const dx of wrapOffsets(p.x)) drawPlane(ctx, side, p.angle, frame, p.x + dx, p.y)
+      if (p.invuln > 0 && Math.floor(time * 12) % 2 === 0) continue
+      const facing = Math.cos(p.angle)
+      if (Math.abs(facing) > 0.15) this.flipped[side] = facing < 0
+      for (const dx of wrapOffsets(p.x)) drawPlane(ctx, side, p.angle, p.x + dx, p.y, this.flipped[side])
+      if (side === localSide && (view.phase === 'count' || p.invuln > 0)) this.drawYou(ctx, p.x, p.y, time)
     }
 
     // bullets
     for (const b of view.bullets) {
       const c = SIDE_COLORS[b.side]
-      const len = Math.hypot(b.vx, b.vy) || 1
-      const ux = b.vx / len
-      const uy = b.vy / len
+      const ux = Math.cos(b.angle)
+      const uy = Math.sin(b.angle)
       for (const dx of wrapOffsets(b.x)) {
         const bx = Math.round(b.x + dx)
         const by = Math.round(b.y)
@@ -224,19 +218,20 @@ export class Renderer {
     // pilots + parachutes
     for (const p of view.pilots) {
       for (const dx of wrapOffsets(p.x)) {
-        drawPilot(ctx, { ...p, x: p.x + dx, y: p.y }, time)
+        drawPilot(ctx, { ...p, x: p.x + dx, y: p.y })
       }
     }
 
     // fireballs + embers in front
     fx.drawBoom(ctx)
+    fx.drawNotes(ctx)
     ctx.restore()
 
     fx.drawFlash(ctx, 0, HUD_H, W, H - HUD_H)
 
     this.drawHud(ctx, view, localSide, time)
 
-    if (view.phase === 'count') {
+    if (view.phase === 'count' && !view.paused) {
       if (view.count > 0.55) {
         drawText(ctx, 'READY', W / 2, 82, { align: 'center', scale: 3, color: PAL.cream })
       } else {
@@ -245,22 +240,30 @@ export class Renderer {
     }
   }
 
+  /** A bobbing marker over your own plane while you find it. */
+  private drawYou(ctx: CanvasRenderingContext2D, x: number, y: number, time: number) {
+    const top = Math.round(y - 27 + Math.sin(time * 6))
+    drawText(ctx, 'YOU', x, top, { align: 'center', color: PAL.yellow, outline: PAL.black })
+    ctx.fillStyle = PAL.yellow
+    for (let k = 0; k < 3; k++) ctx.fillRect(Math.round(x) - 2 + k, top + 10 + k, 5 - k * 2, 1)
+  }
+
   private drawTitle(ctx: CanvasRenderingContext2D, time: number) {
     // four biplanes showing off their loops
     const span = W + 90
     const rx = ((time * 42 + 20) % span) - 45
     const ry = 110 + Math.round(Math.sin(time * 2.2) * 6)
-    drawPlane(ctx, 0, 0, (Math.floor(time * 30) % 2) as 0 | 1, rx, ry)
+    drawPlane(ctx, 0, 0, rx, ry)
     const bx = W + 45 - ((time * 36 + 100) % span)
     const by = 128 + Math.round(Math.sin(time * 1.9 + 1) * 6)
-    drawPlane(ctx, 1, Math.PI, (Math.floor(time * 30 + 1) % 2) as 0 | 1, bx, by)
+    drawPlane(ctx, 1, Math.PI, bx, by)
     // green + purple loop in place
     const loop = (cx: number, cy: number, r: number, a: number) => ({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, ang: a + Math.PI / 2 })
     const g = loop(82, 146, 16, time * 2.4)
     const puA = -time * 2.1 + 2
     const pu = { x: 176 + Math.cos(puA) * 16, y: 146 + Math.sin(puA) * 16, ang: puA - Math.PI / 2 }
-    drawPlane(ctx, 2, g.ang, (Math.floor(time * 30 + 1) % 2) as 0 | 1, g.x, g.y)
-    drawPlane(ctx, 3, pu.ang, (Math.floor(time * 30) % 2) as 0 | 1, pu.x, pu.y)
+    drawPlane(ctx, 2, g.ang, g.x, g.y)
+    drawPlane(ctx, 3, pu.ang, pu.x, pu.y)
 
     drawText(ctx, 'BIPLANES', W / 2, 30, { align: 'center', scale: 3, color: PAL.cream, outline: '#101018' })
     drawText(ctx, '2-4 PLAYER DOGFIGHT', W / 2, 60, { align: 'center', scale: 1, color: PAL.yellow, outline: '#101018' })
@@ -273,7 +276,7 @@ export class Renderer {
     ctx.fillStyle = 'rgba(16,16,24,0.55)'
     ctx.fillRect(0, 0, W, HUD_H)
 
-    const slots = SIDE_LIST.filter((s) => view.planes[s]?.active)
+    const slots = SIDES.filter((s) => view.planes[s]?.active)
     if (!slots.length) return
     const slotW = W / slots.length
     slots.forEach((side, i) => {
@@ -292,7 +295,7 @@ export class Renderer {
       drawText(ctx, `${view.scores[side] ?? 0}`, start + 48, 5, { scale: 2, color: PAL.cream })
     })
 
-    if (!view.active[localSide] && (view.phase === 'play' || view.phase === 'count')) {
+    if (!view.planes[localSide]!.active && (view.phase === 'play' || view.phase === 'count')) {
       if (Math.floor(time * 2) % 2 === 0) {
         drawText(ctx, 'SPECTATING', W / 2, 44, { align: 'center', scale: 2, color: PAL.cream })
       }

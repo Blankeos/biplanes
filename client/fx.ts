@@ -1,6 +1,9 @@
 // Pixel particles, smoke trails and big red explosions. Purely visual; triggered on each phone.
 import type { Side } from '../shared/protocol'
 import { normAngle } from '../shared/physics'
+import { drawText } from './font'
+
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
 
 interface Particle {
   x: number
@@ -34,6 +37,17 @@ interface Blast {
   radius: number
 }
 
+/** "+1" floating up from where a point was won. */
+interface Note {
+  x: number
+  y: number
+  life: number
+  text: string
+  color: string
+}
+
+const NOTE_LIFE = 1
+
 const rnd = (a: number, b: number) => a + Math.random() * (b - a)
 
 function disc(ctx: CanvasRenderingContext2D, cx: number, cy: number, r: number, color: string) {
@@ -59,6 +73,7 @@ export class Fx {
   private parts: Particle[] = []
   private puffs: Puff[] = []
   private blasts: Blast[] = []
+  private notes: Note[] = []
   private trails = new Map<Side, TrailState>()
   shake = 0
   flash = 0
@@ -67,14 +82,24 @@ export class Fx {
     this.parts = []
     this.puffs = []
     this.blasts = []
+    this.notes = []
     this.trails.clear()
     this.shake = 0
     this.flash = 0
   }
 
+  note(x: number, y: number, text: string, color: string) {
+    this.notes.push({ x: Math.max(12, Math.min(244, x)), y, life: NOTE_LIFE, text, color })
+  }
+
+  private jolt(shake: number, flash: number) {
+    if (calm.matches) return
+    this.shake = Math.max(this.shake, shake)
+    this.flash = Math.max(this.flash, flash)
+  }
+
   boom(x: number, y: number) {
-    this.shake = Math.max(this.shake, 9)
-    this.flash = Math.max(this.flash, 1)
+    this.jolt(9, 1)
     this.blasts.push({ x, y, age: 0, max: 0.42, radius: 46 })
     // Big, red, loud: mostly reds with hot yellow/white cores.
     const fire = ['#ff2020', '#ff2020', '#ff4020', '#d82800', '#a80000', '#fcd000', '#ff8000', '#fcfcfc']
@@ -114,7 +139,7 @@ export class Fx {
   }
 
   hit(x: number, y: number) {
-    this.shake = Math.max(this.shake, 2.5)
+    this.jolt(2.5, 0)
     for (let i = 0; i < 12; i++) {
       const a = rnd(0, Math.PI * 2)
       const sp = rnd(24, 96)
@@ -175,7 +200,7 @@ export class Fx {
   /** Continuous smoke trails behind every flying plane; thicker in tight turns (loops). */
   emitTrails(
     dt: number,
-    planes: { active: boolean; alive: boolean; x: number; y: number; angle: number; hp: number; vx: number; vy: number; side: Side }[],
+    planes: { active: boolean; alive: boolean; x: number; y: number; angle: number; hp: number; side: Side }[],
   ) {
     if (dt <= 0) return
     for (const p of planes) {
@@ -219,8 +244,8 @@ export class Fx {
         this.puffs.push({
           x: tx + rnd(-1.5, 1.5),
           y: ty + rnd(-1.5, 1.5),
-          vx: -p.vx * 0.05 + rnd(-4, 4),
-          vy: -p.vy * 0.05 + rnd(-5, 3),
+          vx: -Math.cos(p.angle) * 4 + rnd(-4, 4),
+          vy: -Math.sin(p.angle) * 4 + rnd(-5, 3),
           life,
           max: life,
           size: turning ? 4 : 3,
@@ -234,6 +259,8 @@ export class Fx {
   update(dt: number) {
     this.shake = Math.max(0, this.shake - dt * 22)
     this.flash = Math.max(0, this.flash - dt * 5.5)
+
+    this.notes = this.notes.filter((n) => (n.life -= dt) > 0)
 
     const blasts: Blast[] = []
     for (const b of this.blasts) {
@@ -286,11 +313,7 @@ export class Fx {
       const R = b.radius * (0.22 + 0.78 * Math.sqrt(t))
       const cx = Math.round(b.x)
       const cy = Math.round(b.y)
-      if (t < 0.45) disc(ctx, cx, cy, R * 0.38, '#fcfcfc')
-      if (t < 0.72) disc(ctx, cx, cy, R * 0.62, '#fcd000')
-      if (t < 0.88) disc(ctx, cx, cy, R * 0.86, '#ff4020')
       disc(ctx, cx, cy, R, '#a80000')
-      // punch the inner layers back in so the rings show
       if (t < 0.88) disc(ctx, cx, cy, R * 0.78, '#d82800')
       if (t < 0.72) disc(ctx, cx, cy, R * 0.56, '#ff8000')
       if (t < 0.45) disc(ctx, cx, cy, R * 0.32, '#fcfcfc')
@@ -299,6 +322,13 @@ export class Fx {
       ctx.fillStyle = p.color
       const s = p.life / p.max < 0.35 ? Math.max(1, p.size - 1) : p.size
       ctx.fillRect(Math.round(p.x), Math.round(p.y), s, s)
+    }
+  }
+
+  drawNotes(ctx: CanvasRenderingContext2D) {
+    for (const n of this.notes) {
+      const rise = 1 - (n.life / NOTE_LIFE) ** 3 // quick at first, then settling
+      drawText(ctx, n.text, n.x, n.y - 10 - rise * 14, { align: 'center', scale: 2, color: n.color, outline: '#101018' })
     }
   }
 

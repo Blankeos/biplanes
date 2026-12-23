@@ -1,6 +1,6 @@
 // 8-bit sprites: four 32x32 biplane cells and four pilot poses generated as pixel art, snapped to a
 // true grid with pixel-art-fixer, chroma-keyed from magenta and recolored per side at startup.
-import type { PilotView, Side } from '../shared/protocol'
+import { SIDES, type PilotView, type Side } from '../shared/protocol'
 import planesUrl from './sprites-planes.png'
 import pilotUrl from './sprites-pilot.png'
 import bgUrl from './background.png'
@@ -33,8 +33,6 @@ export const SIDE_COLORS: Record<Side, { main: string; dark: string; light: stri
   2: { main: PAL.green, dark: PAL.greenDark, light: '#c8ffc8', name: 'GREEN' },
   3: { main: PAL.purple, dark: PAL.purpleDark, light: '#f4c8ff', name: 'PURPLE' },
 }
-
-export const SIDE_LIST: Side[] = [0, 1, 2, 3]
 
 function loadImg(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve) => {
@@ -133,7 +131,7 @@ function buildSprites() {
   const himg = hudImgRef
   const oimg = housesImgRef
   const limg = landImgRef
-  for (const side of SIDE_LIST) {
+  for (const side of SIDES) {
     const sx = (side % 2) * 32
     const sy = side >= 2 ? 32 : 0
     const pc = cellCanvas(pimg, sx, sy)
@@ -222,7 +220,10 @@ function pixels(grid: string[], map: Record<string, string>): HTMLCanvasElement 
 
 const TAU = Math.PI * 2
 
-export function drawPlane(ctx: CanvasRenderingContext2D, side: Side, angle: number, _frame: 0 | 1, x: number, y: number) {
+/** Which way up a plane heading along `angle` flies: it rolls to keep the pilot on top. */
+export const isFlipped = (angle: number) => Math.cos(angle) < 0
+
+export function drawPlane(ctx: CanvasRenderingContext2D, side: Side, angle: number, x: number, y: number, flipped = isFlipped(angle)) {
   const sp = planeSprites[side]
   if (!sp) return
   // Quantize to 32 headings so the rotation keeps the chunky 8-bit sprite feel.
@@ -230,14 +231,15 @@ export function drawPlane(ctx: CanvasRenderingContext2D, side: Side, angle: numb
   ctx.save()
   ctx.translate(Math.round(x), Math.round(y))
   ctx.rotate(q)
+  if (flipped) ctx.scale(1, -1)
   ctx.drawImage(sp, -16, -16)
   ctx.restore()
 }
 
+let hearts: { full: HTMLCanvasElement; empty: HTMLCanvasElement } | null = null
 export function drawHeart(ctx: CanvasRenderingContext2D, x: number, y: number, filled: boolean) {
-  const map: Record<string, string> = filled ? { R: PAL.heart } : { R: PAL.heartEmpty }
-  const sp = pixels(HEART, map)
-  ctx.drawImage(sp, Math.round(x), Math.round(y))
+  hearts ??= { full: pixels(HEART, { R: PAL.heart }), empty: pixels(HEART, { R: PAL.heartEmpty }) }
+  ctx.drawImage(filled ? hearts.full : hearts.empty, Math.round(x), Math.round(y))
 }
 
 export function drawMiniPlane(ctx: CanvasRenderingContext2D, x: number, y: number, side: Side) {
@@ -260,7 +262,7 @@ const PILOT_POSE = { standing: 0, falling: 1, chute: 2, popped: 3 } as const
 const PILOT_BOTTOM = [23, 22, 29, 27] as const
 
 /** The little pilot: flailing, swaying under a chute, popped chute, or standing after landing. */
-export function drawPilot(ctx: CanvasRenderingContext2D, p: PilotView, _time: number) {
+export function drawPilot(ctx: CanvasRenderingContext2D, p: PilotView) {
   if (p.landed) {
     const land = landSprites[p.side]
     if (!land) return

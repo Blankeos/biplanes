@@ -9,10 +9,8 @@ export class Sfx {
   private musicTimer: ReturnType<typeof setInterval> | null = null
   private nextNote = 0
   private step = 0
-  private musicWanted = false
   private engOsc: OscillatorNode | null = null
   private engGain: GainNode | null = null
-  private engOn = false
   muted = false
   unlocked = false
 
@@ -24,7 +22,8 @@ export class Sfx {
 
   unlock() {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {})
+      // iOS also parks audio as 'interrupted' after a call or an app switch.
+      if (this.ctx.state !== 'running') this.ctx.resume().catch(() => {})
       return
     }
     const AC: typeof AudioContext | undefined =
@@ -57,7 +56,6 @@ export class Sfx {
       this.engOsc = osc
       this.engGain = g
 
-      if (this.musicWanted) this.startMusic()
     } catch {}
   }
 
@@ -99,9 +97,9 @@ export class Sfx {
     osc.stop(t0 + dur + 0.03)
   }
 
-  private noise(dur: number, vol: number, from: number, to: number, delay = 0) {
+  private noise(dur: number, vol: number, from: number, to: number, delay = 0, dest: AudioNode | null = this.master) {
     const ctx = this.ctx
-    if (!ctx || !this.master) return
+    if (!ctx || !dest) return
     if (!this.noiseBuf) {
       const buf = ctx.createBuffer(1, ctx.sampleRate * 0.6, ctx.sampleRate)
       const d = buf.getChannelData(0)
@@ -120,16 +118,17 @@ export class Sfx {
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur)
     src.connect(filter)
     filter.connect(g)
-    g.connect(this.master)
+    g.connect(dest)
     src.start(t0)
     src.stop(t0 + dur + 0.03)
   }
 
   // ---- game sounds ----
 
-  shoot() {
-    this.tone(820, 0.085, { type: 'square', vol: 0.06, to: 240 })
-    this.tone(410, 0.05, { type: 'square', vol: 0.03, to: 180 })
+  /** Your own gun is crisp and close; everyone else's sits further back. */
+  shoot(own: boolean) {
+    this.tone(own ? 820 : 640, 0.085, { type: 'square', vol: own ? 0.06 : 0.03, to: own ? 240 : 190 })
+    if (own) this.tone(410, 0.05, { type: 'square', vol: 0.03, to: 180 })
   }
 
   hit() {
@@ -204,47 +203,58 @@ export class Sfx {
     }
   }
 
-  engine(on: boolean, speed = 0) {
-    this.engOn = on
+  /** `dive` runs from -1 (straight up, labouring) to 1 (straight down, screaming). */
+  engine(on: boolean, dive = 0) {
     const ctx = this.ctx
     if (!ctx || !this.engGain || !this.engOsc) return
     const t = ctx.currentTime
     this.engGain.gain.setTargetAtTime(on ? 0.035 : 0, t, 0.08)
-    this.engOsc.frequency.setTargetAtTime(56 + Math.min(30, speed * 0.28), t, 0.1)
+    this.engOsc.frequency.setTargetAtTime(76 + dive * 16, t, 0.12)
   }
 
-  // ---- looping chiptune battle theme ----
+  // ---- battle theme: a 16-bar march in C, eighth notes ("-" rests) ----
 
-  private static LEAD = [659, 0, 784, 880, 784, 0, 659, 0, 587, 0, 523, 0, 587, 659, 0, 0]
-  private static BASS = [131, 131, 98, 98, 110, 110, 87, 98, 131, 131, 165, 165, 87, 87, 98, 98]
-
-  startMusic() {
-    this.musicWanted = true
-    if (!this.ctx || this.musicTimer) return
-    this.nextNote = this.ctx.currentTime + 0.08
-    this.step = 0
-    this.musicTimer = setInterval(() => this.schedule(), 40)
+  private static NOTE: Record<string, number> = {
+    F2: 87, G2: 98, A2: 110, C3: 131, D3: 147, E3: 165,
+    G4: 392, A4: 440, B4: 494, C5: 523, D5: 587, E5: 659, F5: 698, G5: 784, A5: 880, B5: 988, C6: 1047,
   }
+  private static LEAD = [
+    'G4 - C5 C5 E5 - C5 -  G5 - E5 - C5 - E5 -  F5 - A5 A5 G5 - F5 -  E5 - D5 - G4 - - -',
+    'G4 - C5 C5 E5 - C5 -  G5 - E5 - C5 - E5 -  F5 - E5 - D5 - B4 -  C5 - C5 C5 C5 - - -',
+    'A5 - - A5 G5 - F5 -  E5 - G5 - C5 - - -  F5 - - F5 E5 - D5 -  D5 - E5 - G5 - - -',
+    'A5 - A5 B5 C6 - A5 -  G5 - E5 - C5 - E5 -  D5 D5 F5 - E5 - D5 -  C5 - G4 - C5 - - -',
+  ].flatMap((line) => line.split(/\s+/))
+  /** One root per bar, bounced between beats. */
+  private static BASS = 'C3 C3 F2 G2  C3 A2 G2 C3  F2 C3 D3 G2  F2 C3 G2 C3'.split(/\s+/)
 
-  stopMusic() {
-    this.musicWanted = false
-    if (this.musicTimer) clearInterval(this.musicTimer)
-    this.musicTimer = null
+  music(on: boolean) {
+    if (on === (this.musicTimer !== null) || !this.ctx) return
+    if (on) {
+      this.nextNote = this.ctx.currentTime + 0.08
+      this.step = 0
+      this.musicTimer = setInterval(() => this.schedule(), 40)
+    } else {
+      clearInterval(this.musicTimer!)
+      this.musicTimer = null
+    }
   }
 
   private schedule() {
     const ctx = this.ctx
     if (!ctx || !this.musicGain) return
-    const stepDur = 0.115
+    const eighth = 0.15
+    // Timers sleep in a background tab: pick up from now instead of rushing through what was missed.
+    this.nextNote = Math.max(this.nextNote, ctx.currentTime)
     while (this.nextNote < ctx.currentTime + 0.15) {
-      const i = this.step % 16
-      const lead = Sfx.LEAD[i]!
-      const bass = Sfx.BASS[i]!
-      const delay = Math.max(0, this.nextNote - ctx.currentTime)
-      if (lead) this.tone(lead, 0.1, { type: 'square', vol: 0.05, delay, dest: this.musicGain })
-      if (bass) this.tone(bass, 0.11, { type: 'triangle', vol: 0.16, delay, dest: this.musicGain })
-      this.step++
-      this.nextNote += stepDur
+      const i = this.step++ % Sfx.LEAD.length
+      const beat = i % 8
+      const delay = this.nextNote - ctx.currentTime
+      const lead = Sfx.NOTE[Sfx.LEAD[i]!]
+      const root = Sfx.NOTE[Sfx.BASS[i >> 3]!]!
+      if (lead) this.tone(lead, 0.13, { type: 'square', vol: 0.05, delay, dest: this.musicGain })
+      if (beat % 2 === 0) this.tone(beat % 4 ? root * 1.5 : root, 0.14, { type: 'triangle', vol: 0.16, delay, dest: this.musicGain })
+      if (beat % 4 === 2) this.noise(0.05, 0.05, 5000, 2000, delay, this.musicGain)
+      this.nextNote += eighth
     }
   }
 }
