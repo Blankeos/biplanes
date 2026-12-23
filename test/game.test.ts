@@ -240,6 +240,16 @@ describe('flight', () => {
     }
   })
 
+  test('nobody can sit on the ceiling: even a gentle climb against it ends in a stall', () => {
+    const p = { ...makePlane(0, true), y: PLAY.y0, angle: -0.35 }
+    let t = 0
+    for (; !p.stalled && t < 5; t += DT) stepPlane(p, NO_INPUT, DT)
+    expect(p.stalled).toBe(true)
+    expect(t).toBeGreaterThan(0.5)
+    for (t = 0; t < 1; t += DT) stepPlane(p, NO_INPUT, DT)
+    expect(p.y).toBeGreaterThan(PLAY.y0 + 10)
+  })
+
   test('reversing always climbs, whichever way the plane was going', () => {
     for (const [angle, a] of [
       [0, headingOf(-1, 0)],

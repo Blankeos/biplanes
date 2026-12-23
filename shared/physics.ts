@@ -18,6 +18,8 @@ export const STALL = 45
 export const RECOVERED = 62
 /** How fast a stalled nose falls, radians per second. */
 const DROOP = 3.2
+/** Pushing up against the top edge burns this much more speed, px/s per second. */
+const THIN_AIR = 40
 export const TURN_RATE = 4.8 // radians per second
 
 export const BULLET_SPEED = 230
@@ -96,8 +98,12 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
 
   p.x = wrapX(p.x + Math.cos(p.angle) * p.speed * dt)
   p.y += (Math.sin(p.angle) * p.speed + Math.max(0, LIFT - p.speed) * 0.5) * dt
-  // A hard ceiling: you stay pressed against it, still pointing wherever you were pointing.
-  p.y = Math.max(PLAY.y0, p.y)
+  // A hard ceiling: you stay pressed against it, still pointing wherever you were pointing, until
+  // the air up there is too thin to hold you.
+  if (p.y < PLAY.y0) {
+    p.y = PLAY.y0
+    p.speed = Math.max(0, p.speed - THIN_AIR * dt)
+  }
 }
 
 /** Move a bullet; false once it is spent (too old, or past the top or the ground). */
