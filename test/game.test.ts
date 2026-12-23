@@ -181,18 +181,15 @@ describe('flight', () => {
     expect(p.x).toBeLessThan(10)
   })
 
-  test('the top edge levels a climb out, whatever the stick says', () => {
+  test('the top edge is a ceiling: no bounce, no wrap, no help with the steering', () => {
     for (const angle of [-Math.PI / 2, -Math.PI / 4, (-3 * Math.PI) / 4]) {
       const r = rig()
       begin(r)
-      const p = r.game.planes[0]!
-      input(r, 0, { a: headingOf(0, -1) })
-      place(r, 0, 128, PLAY.y0 + 1, angle)
+      const p = place(r, 0, 128, PLAY.y0 + 1, angle)
+      input(r, 0, {})
       stepFor(r, 0.3)
       expect(p.y).toBe(PLAY.y0)
-      // Still going the way it came from, close to level, instead of being thrown at the ground.
-      expect(Math.abs(Math.sin(p.angle))).toBeLessThan(0.35)
-      expect(Math.sign(Math.cos(p.angle))).toBe(angle < -Math.PI / 2 ? -1 : 1)
+      expect(p.angle).toBeCloseTo(angle, 5)
     }
   })
 
