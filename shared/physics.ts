@@ -34,6 +34,8 @@ export const HANGAR = { x: WORLD.w / 2, half: 14, top: GROUND_Y - 20 } as const
 export const HULL_HALF = 6
 export const HULL_R = 7
 export const PILOT_R = 8
+/** A pilot on foot, px per second. */
+const RUN = 46
 
 /** Parked at the ends of the field, facing the hangar. */
 export const PARKED_Y = CRASH_Y - 1
@@ -162,10 +164,19 @@ function bailOut(side: Side, p: PlaneView): PilotView {
 /** How far left or right the stick leans, -1..1. */
 const lean = (input: Input) => (input.a < 0 ? 0 : Math.cos((input.a / HEADINGS) * TAU))
 
-/** Fall, or drift under the chute, wherever the stick leans; false once the landed pilot has left. */
-export function stepPilot(p: PilotView, input: Input, dt: number): boolean {
+/** At the hangar, or on its roof: a new plane is waiting. */
+export const isHome = (p: PilotView) => Math.abs(wrapDx(HANGAR.x, p.x)) < HANGAR.half + 3 && p.y >= HANGAR.top
+
+/** Fall, or drift under the chute, or run, wherever the stick leans. */
+export function stepPilot(p: PilotView, input: Input, dt: number) {
+  if (isHome(p)) return // the host takes it from here
   p.age += dt
-  if (p.landed) return p.age <= 1.1
+  if (p.landed) {
+    const way = lean(input)
+    p.vx = Math.abs(way) > 0.3 ? Math.sign(way) * RUN : 0
+    p.x = wrapX(p.x + p.vx * dt)
+    return
+  }
   if (p.chute) {
     p.vy += (28 - p.vy) * Math.min(1, 6 * dt)
     p.vx += (lean(input) * 36 - p.vx) * Math.min(1, 4 * dt)
@@ -183,7 +194,6 @@ export function stepPilot(p: PilotView, input: Input, dt: number): boolean {
     p.landed = true
     p.age = 0
   }
-  return true
 }
 
 /** What pilots did during a step. */
@@ -216,7 +226,7 @@ export function stepWorld(w: World, inputs: readonly Input[], dt: number, tell: 
     tell(side, { did: 'shoot', bullet: { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE } })
   })
   w.bullets = w.bullets.filter((b) => stepBullet(b, dt))
-  w.pilots = w.pilots.filter((p) => stepPilot(p, inputs[p.side]!, dt))
+  for (const p of w.pilots) stepPilot(p, inputs[p.side]!, dt)
 }
 
 /** Is this point inside the plane's fuselage? Works across the wrapping sides. */

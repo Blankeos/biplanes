@@ -396,6 +396,36 @@ describe('bailing out', () => {
     }
   })
 
+  test('back on the ground you run to the hangar for a new plane, faster than waiting out a death', () => {
+    const r = rig()
+    begin(r)
+    place(r, 0, 60, 110)
+    eject(r, 0)
+    eject(r, 0)
+    const pilot = r.game.pilots[0]!
+    for (let t = 0; t < 4 && !pilot.landed; t += DT) r.step()
+    const { x } = pilot
+    stepFor(r, 5)
+    expect(pilot.x).toBe(x) // nobody does the walking for you
+    expect(r.game.planes[0]!.alive).toBe(false)
+    input(r, 0, { a: RIGHT })
+    let ran = 0
+    for (; ran < 5 && r.game.pilots.length; ran += DT) r.step()
+    expect(ran).toBeLessThan(2)
+    expect(r.game.planes[0]).toMatchObject({ alive: true, empty: false, rolling: true })
+    expect(r.game.scores[0]).toBe(0)
+  })
+
+  test('drifting down onto the roof of the hangar counts too', () => {
+    const r = rig()
+    begin(r)
+    place(r, 0, HANGAR.x - 10, 90)
+    eject(r, 0)
+    eject(r, 0)
+    for (let t = 0; t < 4 && r.game.pilots.length; t += DT) r.step()
+    expect(r.game.planes[0]!.rolling).toBe(true)
+  })
+
   test('there is nothing to bail out of on the runway', () => {
     const r = rig()
     begin(r)

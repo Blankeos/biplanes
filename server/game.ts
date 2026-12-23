@@ -16,7 +16,7 @@ import {
   type Snapshot,
   type World,
 } from '../shared/protocol'
-import { CRASH_Y, PARKED_Y, SPAWNS, crashed, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
+import { CRASH_Y, PARKED_Y, SPAWNS, crashed, hitsPilot, hitsPlane, isHome, makePlane, stepPilot, stepWorld } from '../shared/physics'
 
 export const DEFAULTS = {
   countTime: 2,
@@ -235,7 +235,7 @@ export class Game implements World {
       }
     } else if (this.phase === 'over') {
       // The planes freeze behind the result; pilots still drift down.
-      this.pilots = this.pilots.filter((p) => stepPilot(p, NO_INPUT, DT))
+      for (const p of this.pilots) stepPilot(p, NO_INPUT, DT)
     } else if (this.phase === 'play') {
       this.play()
     }
@@ -244,7 +244,13 @@ export class Game implements World {
   private play() {
     for (const side of SIDES) {
       const p = this.planes[side]!
-      if (!p.active || (p.alive && !p.empty) || this.pilots.some((o) => o.side === side)) continue
+      if (!p.active || (p.alive && !p.empty)) continue
+      const pilot = this.pilots.find((o) => o.side === side)
+      if (pilot && !isHome(pilot)) continue // a new plane is a run away
+      if (pilot) {
+        this.pilots = this.pilots.filter((o) => o !== pilot)
+        p.respawn = 0
+      }
       p.respawn -= DT
       if (p.respawn > 0) continue
       if (p.alive) this.down(side, p, null, 0) // their old plane is still falling
