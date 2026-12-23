@@ -30,6 +30,7 @@ interface Note {
 
 const FIRE = [PAL.white, PAL.yellow, PAL.amber, PAL.red, PAL.maroon]
 const TRAIL = [PAL.white, PAL.white, PAL.ice, '#8cb4fc']
+const SMOKE = ['#d8d8e4', '#b8b8c8', '#a0a0b8', '#8890b8']
 const SOOT = [PAL.slate, PAL.slate, PAL.grey, '#8890b8']
 const BLAST_LIFE = 0.42
 const HIT_FLASH = 0.1
@@ -123,7 +124,7 @@ export class Fx {
       const wait = (prev?.wait ?? 0) - dt
       const hurt = START_HP - p.hp
       const puff = !jumped && wait <= 0 && (hurt > 0 || turning)
-      this.trails.set(side, { x: p.x, y: p.y, angle: p.angle, wait: puff ? (hurt === 1 ? 0.07 : 0.035) : wait })
+      this.trails.set(side, { x: p.x, y: p.y, angle: p.angle, wait: puff ? 0.035 : wait })
       if (!puff) return
       const max = hurt ? 0.5 + hurt * 0.2 : 0.6
       const bit = { x: p.x - Math.cos(p.angle) * 14, y: p.y - Math.sin(p.angle) * 14, vx: rnd(-4, 4), gravity: 0 }
@@ -133,7 +134,7 @@ export class Fx {
         life: max,
         max,
         size: hurt > 1 ? [3, 4, 3, 2] : [3, 3, 2, 1],
-        color: hurt ? SOOT : TRAIL,
+        color: hurt > 1 ? SOOT : hurt ? SMOKE : TRAIL,
       })
       // The engine burns: flames lick back over the fuselage.
       if (hurt < 2) return

@@ -9,11 +9,16 @@ An 8-bit biplane dogfight for the phone browser. Fly solo against three rivals, 
 
 ## Rules
 
-- **Fly:** drag on the left half (or arrows / WASD). The plane never stops; it turns toward your thumb.
-- **Fire:** hold the right half (or Space). Esc pauses a solo game, or asks before leaving a match.
-- Three hits down a plane: 1 point. Shooting the parachute too: 1 more. First to **5** wins.
-- Flying into the ground costs a point. The top edge levels you out, the sides wrap around.
-- Dropped out? Come back on the same phone and you keep your plane and score.
+First to **10** wins. The sides wrap around, the top edge is a ceiling, and the ground and the hangar are crashes.
+
+- **Take off:** you start parked. Touch the stick and the throttle opens; steer up.
+- **Fly:** drag on the left half (or arrows / WASD). Climbing costs speed and diving earns it. Climb too steeply for too long and the plane stalls: the nose drops until it has speed again.
+- **Fire:** hold the right half (or Space). One hit smokes, two burn, three destroy: 1 point. You are shielded after takeoff until you shoot.
+- **EJECT** (or E) gets you out of a doomed plane, and nobody scores for it. Press again for the parachute, steer, land, and run to the hangar for a new plane. That beats the 3.5 seconds a death costs.
+- Pilots can be shot, in the air or on foot: 1 point. Shoot the chute away and the fall does it for you.
+- Crashing, or landing without a chute, costs you a point. Never below 0.
+
+Esc pauses a solo game, or asks before leaving a match. Dropped out? Come back on the same phone and you keep your score.
 
 Phones connect directly to each other. The same Wi-Fi always works; across networks it depends on the routers.
 
@@ -34,7 +39,7 @@ bun run deploy     # static files on Cloudflare
 | `shared/physics.ts` | How everything moves, in fixed 60 Hz ticks. Host and guests run the same code. |
 | `server/game.ts` | The rules. Runs in the host's browser, despite the folder name. |
 | `server/hub.ts` | Seats, 30 snapshots a second, timeouts. |
-| `server/bot.ts` | The solo rivals. They work the same stick and trigger as a player. |
+| `server/bot.ts` | The solo rivals. They work the same stick and buttons as a player. |
 | `client/net.ts` | Solo, host and guest connections (PeerJS, WebRTC). |
 | `client/predict.ts` | What a guest sees between snapshots: the host's world, flown forward through the guest's own inputs. |
 | `client/main.ts` | Which game we are in, what happens in it, which menu is up. |
@@ -43,4 +48,4 @@ bun run deploy     # static files on Cloudflare
 
 PeerJS's public broker introduces the phones and Google's STUN server helps them find each other. After that no server is involved, and there is no relay to fall back on.
 
-Inspired by *Bluetooth Biplanes* (Morpheme, 2004). Code, art and sound are original. Type: Press Start 2P (SIL OFL).
+Inspired by *Bluetooth Biplanes* (Morpheme, 2004). The rules follow its spirit; code, art, sound and numbers are our own. Type: Press Start 2P (SIL OFL).
