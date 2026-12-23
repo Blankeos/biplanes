@@ -38,6 +38,13 @@ const WING_MARK: Record<Side, (x: number) => boolean> = {
 
 type Sprite = HTMLCanvasElement
 
+function sheet(w: number, h: number): [Sprite, CanvasRenderingContext2D] {
+  const c = document.createElement('canvas')
+  c.width = w
+  c.height = h
+  return [c, c.getContext('2d')!]
+}
+
 function loadImage(src: string): Promise<HTMLImageElement> {
   const img = new Image()
   img.src = src
@@ -46,10 +53,7 @@ function loadImage(src: string): Promise<HTMLImageElement> {
 
 /** Cut a rectangle out of a sheet, drop its magenta (only #ff00ff, never the purple plane) and edit its pixels. */
 function cut(img: HTMLImageElement, sx: number, sy: number, w: number, h: number, edit?: (px: Uint8ClampedArray, x: number, y: number) => void): Sprite {
-  const c = document.createElement('canvas')
-  c.width = w
-  c.height = h
-  const ctx = c.getContext('2d')!
+  const [c, ctx] = sheet(w, h)
   ctx.drawImage(img, sx, sy, w, h, 0, 0, w, h)
   const data = ctx.getImageData(0, 0, w, h)
   for (let i = 0; i < w * h; i++) {
@@ -85,12 +89,25 @@ const HOUSES = [
   [39, 42, 18, 11],
 ] as const
 
+/** The painting has one runway in the middle. Lay it across the sides instead, so it leads to the middle from both ends. */
+function airfield(painting: HTMLImageElement): Sprite {
+  const [c, ctx] = sheet(256, 192)
+  const lay = (from: number, w: number, to: number) => ctx.drawImage(painting, from, 166, w, 7, to, 166, w, 7)
+  ctx.drawImage(painting, 0, 0)
+  for (const to of [88, 128]) lay(182, 40, to) // grass
+  for (const to of [0, 196]) lay(92, 60, to) // tarmac
+  lay(166, 2, 60)
+  lay(88, 2, 194)
+  return c
+}
+
 function build([background, clouds, houses, hud, land, pilot, planes]: HTMLImageElement[]) {
   const perSide = <T>(make: (side: Side, sx: number, sy: number) => T) => SIDES.map((s) => make(s, (s % 2) * 32, s >= 2 ? 32 : 0))
   return {
-    background: background!,
+    background: airfield(background!),
     clouds: clouds!,
-    houses: HOUSES.map(([x, y, w, h]) => cut(houses!, x, y, w, h)),
+    // Dimmed to the green of the hills: far away, and nothing to fly around.
+    houses: HOUSES.map(([x, y, w, h]) => cut(houses!, x, y, w, h, (px) => rgb('#286c44').forEach((c, i) => (px[i] = Math.round(px[i]! * 0.4 + c * 0.6))))),
     /** Two propeller frames, then an all-white one for the moment a plane is hit. */
     planes: perSide((side, sx, sy) => {
       const mark = markWings(side, 13, [9, 10, 17, 18])
@@ -120,10 +137,7 @@ export async function loadArt() {
 const HEART = ['.oo.oo.', 'oRRoRRo', 'oWRRRRo', 'oRRRRRo', '.oRRRo.', '..oRo..', '...o...']
 
 function pixels(grid: string[], colors: Record<string, string>): Sprite {
-  const c = document.createElement('canvas')
-  c.width = grid[0]!.length
-  c.height = grid.length
-  const ctx = c.getContext('2d')!
+  const [c, ctx] = sheet(grid[0]!.length, grid.length)
   grid.forEach((row, y) =>
     [...row].forEach((ch, x) => {
       if (!colors[ch]) return

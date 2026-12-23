@@ -39,8 +39,12 @@ const blink = (time: number, hz: number) => Math.floor(time * hz * 2) % 2 === 0
 
 export class Renderer {
   private ctx: CanvasRenderingContext2D
-  /** Three farmhouses, different every visit, between the parking spots. */
-  private houses = [4, 63, 228].map((x) => ({ x: x + Math.floor(Math.random() * 6), look: Math.floor(Math.random() * 4) }))
+  /** A few farmhouses up in the hills, different every visit. */
+  private houses = [
+    { x: 72, y: 158 },
+    { x: 150, y: 157 },
+    { x: 204, y: 159 },
+  ].map(({ x, y }) => ({ x: x + Math.floor(Math.random() * 6), y, look: Math.floor(Math.random() * 4) }))
   /** Planes roll upright a little after they turn around, so flying straight up never flickers. */
   private flipped = [false, true, false, true]
   private banner = { text: '', until: 0 }
@@ -77,12 +81,12 @@ export class Renderer {
       ctx.fillStyle = k < 3 || k >= 6 ? '#f87838' : PAL.white
       ctx.fillRect(180 + k, 155 + Math.round(Math.sin(time * 7 - k * 0.9)), 1, 2)
     }
-    for (const { x, look } of this.houses) {
+    for (const { x, y, look } of this.houses) {
       const house = art.houses[look]!
-      const top = GROUND_Y - house.height
+      const top = y - house.height
       ctx.drawImage(house, x, top)
       if (look % 2) continue // no chimney
-      ctx.fillStyle = '#d8d8e4'
+      ctx.fillStyle = '#78b088'
       for (let k = 0; k < 2; k++) {
         const age = (time * 0.25 + k / 2) % 1
         const size = age < 0.6 ? 2 : 1
