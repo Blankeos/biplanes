@@ -20,6 +20,12 @@ const DEAD = 0.22
 const typing = () => document.activeElement instanceof HTMLInputElement
 
 export class Controls {
+  /** Has steered and fired at least once, so needs no more telling how. */
+  get learned() {
+    return this.steered && this.fired
+  }
+  private steered = false
+  private fired = false
   private stick = -1
   private trigger = false
   private keys = new Set<string>()
@@ -53,6 +59,8 @@ export class Controls {
       }
     }
     const a = this.stick >= 0 ? this.stick : dx || dy ? headingOf(dx, dy) : NO_INPUT.a
+    this.steered ||= a >= 0
+    this.fired ||= fire
     return { a, f: fire ? 1 : 0 }
   }
 

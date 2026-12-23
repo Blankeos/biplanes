@@ -1,304 +1,234 @@
-// Canvas renderer: everything is drawn on a 256x192 pixel grid and scaled up with image-rendering: pixelated.
-import { GROUND_Y, HUD_H, SIDES, WORLD, type Side, type Snapshot, type World } from '../shared/protocol'
+// Draws the 256x192 screen. Everything lands on whole pixels in solid colours; CSS scales it up.
+import { GROUND_Y, SIDES, WORLD, type PlaneView, type Side, type Snapshot, type World } from '../shared/protocol'
 import { SPAWNS } from '../shared/physics'
-import { HOUSE_SIZE, SIDE_COLORS, bgImage, cloudsImage, drawHeart, drawHouse, drawMiniPlane, drawPilot, drawPlane, PAL } from './art'
+import { PAL, SIDE_COLORS, art, drawPilot, drawPlane } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
 
-/** The rules part comes from the newest snapshot, the moving part from wherever we are between snapshots. */
-export type ViewState = Omit<Snapshot, keyof World> & World
-
 const W = WORLD.w
-const H = WORLD.h
+const TAU = Math.PI * 2
+/** The score bar. Planes stay below y 18: the top of the arena is at 34 and they are 32 tall. */
+const HUD_H = 18
+const GOLD = [PAL.white, PAL.yellow, PAL.yellow, PAL.amber]
+const OUTLINE = { align: 'center', outline: PAL.ink } as const
 
-// Cloud sprites cut from the background sheet; each drifts at its own speed and wraps around.
+/** The rules part comes from the newest snapshot, the moving part from wherever we are between snapshots. */
+export type MatchView = Omit<Snapshot, keyof World> & World
+
+export type Scene =
+  | { is: 'title' }
+  /** Before a match: whoever is here has their plane on the runway. */
+  | { is: 'runway'; here: boolean[]; you: Side | null }
+  | { is: 'match'; view: MatchView; you: Side; /** Names the rival in a solo game. */ rival?: string; help?: string }
+  | { is: 'win'; view: MatchView; you: Side; rival?: string }
+
+// Clouds cut from their sheet; each drifts at its own speed and wraps around.
 const CLOUDS = [
-  { sx: 21, sy: 35, w: 46, h: 18, speed: 5.0 },
+  { sx: 21, sy: 35, w: 46, h: 18, speed: 5 },
   { sx: 112, sy: 43, w: 31, h: 12, speed: 2.4 },
-  { sx: 162, sy: 73, w: 52, h: 20, speed: 6.5 },
   { sx: 62, sy: 83, w: 42, h: 16, speed: 4.2 },
-  { sx: 9, sy: 112, w: 33, h: 13, speed: 2.0 },
-  { sx: 115, sy: 114, w: 40, h: 15, speed: 3.8 },
+  { sx: 115, sy: 114, w: 40, h: 15, speed: 3.2 },
+]
+const BIRD = [
+  [0, 1, 2, 1, 0],
+  [2, 1, 0, 1, 2],
 ]
 
-/** Draw left/right wrapped copies when a sprite sits near a side edge, so wrapping looks continuous. */
-function wrapOffsets(x: number): number[] {
-  const xs = [0]
-  if (x < 18) xs.push(W)
-  else if (x > W - 18) xs.push(-W)
-  return xs
-}
-
-interface Bird {
-  x: number
-  y: number
-  vx: number
-  vy: number
-  phase: number
-}
-
-const BIRD_UP = ['#...#', '.#.#.', '..#..']
-const BIRD_DOWN = ['..#..', '.#.#.', '#...#']
+const mod = (a: number, n: number) => ((a % n) + n) % n
+const blink = (time: number, hz: number) => Math.floor(time * hz * 2) % 2 === 0
 
 export class Renderer {
-  private houses: { x: number; variant: number }[] = []
-  private birds: Bird[] = []
-  private flockTimer = 5
-  private lastT = 0
+  private ctx: CanvasRenderingContext2D
+  /** Three farmhouses, different every visit, between the parking spots. */
+  private houses = [4, 63, 228].map((x) => ({ x: x + Math.floor(Math.random() * 6), look: Math.floor(Math.random() * 4) }))
   /** Planes roll upright a little after they turn around, so flying straight up never flickers. */
-  private flipped = [false, true, false, false]
+  private flipped = [false, true, false, true]
+  private banner = { text: '', until: 0 }
 
-  constructor(private canvas: HTMLCanvasElement) {
-    // A few random farmhouses along the horizon, like the original BT Biplanes.
-    const left = [8, 32, 56].sort(() => Math.random() - 0.5).slice(0, 2)
-    const right = [202, 226].sort(() => Math.random() - 0.5).slice(0, 1)
-    this.houses = [...left, ...right].map((x) => ({ x, variant: Math.floor(Math.random() * 4) }))
+  constructor(canvas: HTMLCanvasElement) {
+    this.ctx = canvas.getContext('2d')!
+    this.ctx.imageSmoothingEnabled = false
   }
 
-  private ctx() {
-    const ctx = this.canvas.getContext('2d')
-    if (ctx) ctx.imageSmoothingEnabled = false
-    return ctx
+  announce(text: string, now: number) {
+    this.banner = { text, until: now + 1.4 }
   }
 
-  private drawClouds(ctx: CanvasRenderingContext2D, time: number) {
-    if (!cloudsImage.complete || !cloudsImage.naturalWidth) return
-    for (const cl of CLOUDS) {
-      const span = W + cl.w
-      const x = ((((cl.sx + cl.w + time * cl.speed) % span) + span) % span) - cl.w
-      ctx.drawImage(cloudsImage, cl.sx, cl.sy, cl.w, cl.h, Math.round(x), cl.sy, cl.w, cl.h)
+  draw(scene: Scene, time: number, fx: Fx) {
+    this.drawLand(time)
+    if (scene.is === 'title') this.drawTitle(time)
+    else if (scene.is === 'runway') this.drawRunway(scene.here, scene.you, time)
+    else if (scene.is === 'match') this.drawMatch(scene, time, fx)
+    else this.drawWin(scene, time, fx)
+  }
+
+  // ---- scenery ----
+
+  private drawLand(time: number) {
+    const { ctx } = this
+    ctx.drawImage(art.background, 0, 0)
+    for (const c of CLOUDS) {
+      const x = mod(c.sx + c.w + time * c.speed, W + c.w) - c.w
+      ctx.drawImage(art.clouds, c.sx, c.sy, c.w, c.h, Math.round(x), c.sy, c.w, c.h)
     }
-  }
-
-  /** The windsock flag (the pole is baked into the background) flutters in the breeze. */
-  private drawFlag(ctx: CanvasRenderingContext2D, time: number) {
+    this.drawBirds(time)
+    // The windsock's pole is part of the background.
     for (let k = 0; k < 9; k++) {
-      const wave = Math.round(Math.sin(time * 9 - k * 0.9))
-      ctx.fillStyle = k < 3 || k >= 6 ? '#f87838' : '#fcfcfc'
-      ctx.fillRect(180 + k, 155 + wave, 1, 2)
+      ctx.fillStyle = k < 3 || k >= 6 ? '#f87838' : PAL.white
+      ctx.fillRect(180 + k, 155 + Math.round(Math.sin(time * 7 - k * 0.9)), 1, 2)
     }
-  }
-
-  private drawHouses(ctx: CanvasRenderingContext2D, time: number) {
-    for (const h of this.houses) {
-      const top = drawHouse(ctx, h.variant, h.x, GROUND_Y)
-      // chimney smoke drifting up from the cottage and the farmhouse
-      if (h.variant === 0 || h.variant === 2) {
-        const w = HOUSE_SIZE[h.variant]!.w
-        const cx = h.x + w - 6
-        for (let k = 0; k < 3; k++) {
-          const ph = (time * 0.28 + k / 3) % 1
-          ctx.save()
-          ctx.globalAlpha = Math.max(0, 1 - ph) * 0.65
-          ctx.fillStyle = '#d8d8e4'
-          const px = cx + Math.sin(ph * 6 + k) * 2 + ph * 3
-          const py = top - 1 - ph * 11
-          ctx.fillRect(Math.round(px), Math.round(py), 2, 2)
-          ctx.restore()
-        }
+    for (const { x, look } of this.houses) {
+      const house = art.houses[look]!
+      const top = GROUND_Y - house.height
+      ctx.drawImage(house, x, top)
+      if (look % 2) continue // no chimney
+      ctx.fillStyle = '#d8d8e4'
+      for (let k = 0; k < 2; k++) {
+        const age = (time * 0.25 + k / 2) % 1
+        const size = age < 0.6 ? 2 : 1
+        ctx.fillRect(Math.round(x + house.width - 6 + Math.sin(age * 6) * 2 + age * 3), Math.round(top - 2 - age * 11), size, size)
       }
     }
   }
 
-  private updateBirds(dt: number, time: number) {
-    if (!this.birds.length) {
-      this.flockTimer -= dt
-      if (this.flockTimer <= 0) {
-        const dir = Math.random() < 0.5 ? 1 : -1
-        const n = 2 + Math.floor(Math.random() * 3)
-        const baseY = 38 + Math.random() * 76
-        const speed = 20 + Math.random() * 12
-        for (let i = 0; i < n; i++) {
-          const row = Math.ceil(i / 2) * 5 * (i % 2 ? 1 : -1)
-          this.birds.push({
-            x: (dir > 0 ? -12 : W + 12) - dir * (i * 7),
-            y: baseY + (i === 0 ? 0 : row),
-            vx: dir * speed,
-            vy: 0,
-            phase: i * 0.45 + Math.random(),
-          })
-        }
-        this.flockTimer = 11 + Math.random() * 12
-      }
-    } else {
-      for (const b of this.birds) {
-        b.x += b.vx * dt
-        b.y += Math.sin(time * 2.2 + b.phase) * 5 * dt
-      }
-      this.birds = this.birds.filter((b) => b.x > -20 && b.x < W + 20)
+  /** A flock crosses every half minute or so. */
+  private drawBirds(time: number) {
+    const lap = Math.floor(time / 28)
+    const x = mod(time, 28) * 26 - 30
+    this.ctx.fillStyle = PAL.ink
+    for (let i = 0; i < 3; i++) {
+      const bx = Math.round((lap % 2 ? x : W - x) + (lap % 2 ? -1 : 1) * i * 8)
+      const by = Math.round(48 + ((lap * 37) % 60) + (i % 2 ? 5 : 0) + Math.sin(time * 2 + i) * 2)
+      BIRD[blink(time + i * 0.1, 3) ? 1 : 0]!.forEach((dy, dx) => this.ctx.fillRect(bx + dx, by + dy, 1, 1))
     }
   }
 
-  private drawBirds(ctx: CanvasRenderingContext2D, time: number) {
-    for (const b of this.birds) {
-      const frame = Math.floor(time * 7 + b.phase) % 2 === 0 ? BIRD_UP : BIRD_DOWN
-      ctx.fillStyle = '#101018'
-      const bx = Math.round(b.x)
-      const by = Math.round(b.y)
-      for (let r = 0; r < frame.length; r++) {
-        const row = frame[r]!
-        for (let c = 0; c < row.length; c++) {
-          if (row[c] === '#') ctx.fillRect(bx - 2 + c, by - 1 + r, 1, 1)
-        }
-      }
-    }
+  // ---- outside a match ----
+
+  private plane(side: Side, x: number, y: number, angle: number, time: number, struck = false, flipped = Math.cos(angle) < 0) {
+    drawPlane(this.ctx, side, angle, x, y, flipped, struck ? 2 : blink(time, 9) ? 1 : 0)
   }
 
-  draw(view: ViewState | null, localSide: Side, time: number, fx: Fx) {
-    const ctx = this.ctx()
-    if (!ctx) return
-    ctx.imageSmoothingEnabled = false
-
-    const dt = Math.max(0, Math.min(0.1, time - this.lastT))
-    this.lastT = time
-    this.updateBirds(dt, time)
-
-    if (bgImage.complete && bgImage.naturalWidth) ctx.drawImage(bgImage, 0, 0)
-    else {
-      ctx.fillStyle = PAL.sky
-      ctx.fillRect(0, 0, W, H)
+  /** Red has Blue on its tail, all the way across and back. */
+  private drawTitle(time: number) {
+    const t = mod(time * 58, 760)
+    const fly = (side: Side, at: number) => {
+      const right = at < 380
+      const x = right ? at - 40 : W + 40 - (at - 380)
+      this.plane(side, x, (right ? 92 : 128) + Math.sin(at / 24) * 8, right ? Math.cos(at / 24) * 0.3 : Math.PI - Math.cos(at / 24) * 0.3, time)
     }
-    this.drawFlag(ctx, time)
-    this.drawHouses(ctx, time)
-    this.drawClouds(ctx, time)
-    this.drawBirds(ctx, time)
-
-    if (!view || view.phase === 'wait') {
-      this.drawTitle(ctx, time)
-      return
-    }
-
-    // smoke trails behind the planes
-    fx.drawSmoke(ctx)
-
-    ctx.save()
-    if (fx.shake > 0.2) {
-      const s = Math.ceil(fx.shake)
-      ctx.translate(Math.round((Math.random() * 2 - 1) * s * 0.6), Math.round((Math.random() * 2 - 1) * s * 0.6))
-    }
-
-    // planes
-    for (const side of SIDES) {
-      const p = view.planes[side]
-      if (!p || !p.active) continue
-      if (!p.alive) {
-        if (view.phase === 'play') {
-          const sp = SPAWNS[side]
-          if (Math.floor(time * 8) % 2 === 0) {
-            drawText(ctx, 'RESPAWN', sp.x, sp.y - 8, { align: 'center', color: SIDE_COLORS[side].light })
-            drawText(ctx, `${Math.max(0, Math.ceil(p.respawn))}`, sp.x, sp.y + 2, { align: 'center', color: PAL.cream, scale: 2 })
-          }
-        }
-        continue
-      }
-      if (p.invuln > 0 && Math.floor(time * 12) % 2 === 0) continue
-      const facing = Math.cos(p.angle)
-      if (Math.abs(facing) > 0.15) this.flipped[side] = facing < 0
-      for (const dx of wrapOffsets(p.x)) drawPlane(ctx, side, p.angle, p.x + dx, p.y, this.flipped[side])
-      if (side === localSide && (view.phase === 'count' || p.invuln > 0)) this.drawYou(ctx, p.x, p.y, time)
-    }
-
-    // bullets
-    for (const b of view.bullets) {
-      const c = SIDE_COLORS[b.side]
-      const ux = Math.cos(b.angle)
-      const uy = Math.sin(b.angle)
-      for (const dx of wrapOffsets(b.x)) {
-        const bx = Math.round(b.x + dx)
-        const by = Math.round(b.y)
-        ctx.fillStyle = c.main
-        for (let k = 2; k <= 5; k++) ctx.fillRect(Math.round(bx - ux * k), Math.round(by - uy * k), 1, 1)
-        ctx.fillStyle = PAL.cream
-        ctx.fillRect(bx - 1, by - 1, 2, 2)
-        ctx.fillStyle = PAL.yellow
-        ctx.fillRect(Math.round(bx + ux), Math.round(by + uy), 1, 1)
-      }
-    }
-
-    // pilots + parachutes
-    for (const p of view.pilots) {
-      for (const dx of wrapOffsets(p.x)) {
-        drawPilot(ctx, { ...p, x: p.x + dx, y: p.y })
-      }
-    }
-
-    // fireballs + embers in front
-    fx.drawBoom(ctx)
-    fx.drawNotes(ctx)
-    ctx.restore()
-
-    fx.drawFlash(ctx, 0, HUD_H, W, H - HUD_H)
-
-    this.drawHud(ctx, view, localSide, time)
-
-    if (view.phase === 'count' && !view.paused) {
-      if (view.count > 0.55) {
-        drawText(ctx, 'READY', W / 2, 82, { align: 'center', scale: 3, color: PAL.cream })
-      } else {
-        drawText(ctx, 'FIGHT!', W / 2, 82, { align: 'center', scale: 3, color: PAL.yellow })
-      }
-    }
+    fly(1, mod(t - 52, 760))
+    fly(0, t)
+    drawText(this.ctx, 'BIPLANES', W / 2, 26, { ...OUTLINE, scale: 3, color: [PAL.white, PAL.white, PAL.yellow, PAL.amber, PAL.red], drop: 2 })
   }
 
-  /** A bobbing marker over your own plane while you find it. */
-  private drawYou(ctx: CanvasRenderingContext2D, x: number, y: number, time: number) {
-    const top = Math.round(y - 27 + Math.sin(time * 6))
-    drawText(ctx, 'YOU', x, top, { align: 'center', color: PAL.yellow, outline: PAL.black })
-    ctx.fillStyle = PAL.yellow
-    for (let k = 0; k < 3; k++) ctx.fillRect(Math.round(x) - 2 + k, top + 10 + k, 5 - k * 2, 1)
-  }
-
-  private drawTitle(ctx: CanvasRenderingContext2D, time: number) {
-    // four biplanes showing off their loops
-    const span = W + 90
-    const rx = ((time * 42 + 20) % span) - 45
-    const ry = 110 + Math.round(Math.sin(time * 2.2) * 6)
-    drawPlane(ctx, 0, 0, rx, ry)
-    const bx = W + 45 - ((time * 36 + 100) % span)
-    const by = 128 + Math.round(Math.sin(time * 1.9 + 1) * 6)
-    drawPlane(ctx, 1, Math.PI, bx, by)
-    // green + purple loop in place
-    const loop = (cx: number, cy: number, r: number, a: number) => ({ x: cx + Math.cos(a) * r, y: cy + Math.sin(a) * r, ang: a + Math.PI / 2 })
-    const g = loop(82, 146, 16, time * 2.4)
-    const puA = -time * 2.1 + 2
-    const pu = { x: 176 + Math.cos(puA) * 16, y: 146 + Math.sin(puA) * 16, ang: puA - Math.PI / 2 }
-    drawPlane(ctx, 2, g.ang, g.x, g.y)
-    drawPlane(ctx, 3, pu.ang, pu.x, pu.y)
-
-    drawText(ctx, 'BIPLANES', W / 2, 30, { align: 'center', scale: 3, color: PAL.cream, outline: '#101018' })
-    drawText(ctx, '2-4 PLAYER DOGFIGHT', W / 2, 60, { align: 'center', scale: 1, color: PAL.yellow, outline: '#101018' })
-    if (Math.floor(time * 2) % 2 === 0) {
-      drawText(ctx, 'FIRST TO 5 WINS', W / 2, 76, { align: 'center', scale: 1, color: PAL.cream, outline: '#101018' })
-    }
-  }
-
-  private drawHud(ctx: CanvasRenderingContext2D, view: ViewState, localSide: Side, time: number) {
-    ctx.fillStyle = 'rgba(16,16,24,0.55)'
-    ctx.fillRect(0, 0, W, HUD_H)
-
-    const slots = SIDES.filter((s) => view.planes[s]?.active)
-    if (!slots.length) return
-    const slotW = W / slots.length
-    slots.forEach((side, i) => {
-      const p = view.planes[side]!
-      const x0 = Math.round(i * slotW)
-      const x1 = Math.round((i + 1) * slotW)
-      if (side === localSide) {
-        ctx.fillStyle = 'rgba(252,252,252,0.10)'
-        ctx.fillRect(x0, 0, x1 - x0, HUD_H)
-        ctx.fillStyle = PAL.yellow
-        ctx.fillRect(x0 + 1, 0, x1 - x0 - 2, 2)
-      }
-      const start = x0 + Math.max(2, Math.round((slotW - 58) / 2))
-      drawMiniPlane(ctx, start, 8, side)
-      for (let k = 0; k < 3; k++) drawHeart(ctx, start + 21 + k * 9, 9, k < p.hp)
-      drawText(ctx, `${view.scores[side] ?? 0}`, start + 48, 5, { scale: 2, color: PAL.cream })
+  private drawRunway(here: boolean[], you: Side | null, time: number) {
+    SIDES.forEach((side) => {
+      const x = 47 + side * 54
+      const y = GROUND_Y - 6
+      if (!here[side]) return drawText(this.ctx, '?', x + 1, y - 6, { ...OUTLINE, color: '#a8c8a0' })
+      this.plane(side, x, y, 0, time, false, false)
+      if (side === you) this.drawYou(x, y, time)
+      else drawText(this.ctx, SIDE_COLORS[side].name, x + 1, y - 24, { ...OUTLINE, color: SIDE_COLORS[side].light })
     })
+  }
 
-    if (!view.planes[localSide]!.active && (view.phase === 'play' || view.phase === 'count')) {
-      if (Math.floor(time * 2) % 2 === 0) {
-        drawText(ctx, 'SPECTATING', W / 2, 44, { align: 'center', scale: 2, color: PAL.cream })
+  // ---- the match ----
+
+  private drawMatch({ view, you, rival, help }: Extract<Scene, { is: 'match' }>, time: number, fx: Fx) {
+    const { ctx } = this
+    fx.drawSmoke(ctx)
+    ctx.save()
+    ctx.translate(...fx.jolt)
+    view.planes.forEach((p, i) => p.active && p.alive && this.drawFlying(p, i as Side, view, you, time, fx))
+    this.drawBullets(view)
+    for (const p of view.pilots) for (const x of wrapped(p.x)) drawPilot(ctx, { ...p, x })
+    fx.drawFire(ctx)
+    ctx.restore()
+    this.drawScores(view, you)
+    if (view.paused) return
+
+    const me = view.planes[you]!
+    if (view.phase === 'count') {
+      if (rival) drawText(ctx, `VS ${rival}`, W / 2, 30, { ...OUTLINE })
+      drawText(ctx, view.count > 0.55 ? 'READY' : 'FIGHT!', W / 2, 43, { ...OUTLINE, scale: 3, color: GOLD, drop: 1 })
+    } else if (time < this.banner.until) {
+      drawText(ctx, this.banner.text, W / 2, 28, { ...OUTLINE, color: PAL.yellow })
+    }
+    if (help) drawText(ctx, help, W / 2, 178, { ...OUTLINE })
+    if (!me.active) drawText(ctx, 'NEXT MATCH IS YOURS', W / 2, 28, { ...OUTLINE })
+    else if (!me.alive && view.phase === 'play') {
+      const at = SPAWNS[you]
+      drawText(ctx, String(Math.max(1, Math.ceil(me.respawn * 2))), at.x, at.y - 8, { ...OUTLINE, scale: 2, color: GOLD })
+    }
+  }
+
+  private drawFlying(p: PlaneView, side: Side, view: MatchView, you: Side, time: number, fx: Fx) {
+    if (p.invuln > 0 && blink(time, 6)) return
+    const facing = Math.cos(p.angle)
+    if (Math.abs(facing) > 0.15) this.flipped[side] = facing < 0
+    for (const x of wrapped(p.x)) this.plane(side, x, p.y, p.angle, time, fx.isStruck(side), this.flipped[side])
+    if (side === you && (view.phase === 'count' || p.invuln > 0)) this.drawYou(p.x, p.y, time)
+  }
+
+  private drawBullets(view: MatchView) {
+    const { ctx } = this
+    for (const b of view.bullets) {
+      for (const x of wrapped(b.x)) {
+        for (let k = 3; k >= 1; k--) {
+          ctx.fillStyle = k > 1 ? SIDE_COLORS[b.side].main : PAL.yellow
+          ctx.fillRect(Math.round(x - Math.cos(b.angle) * k * 1.6) - 1, Math.round(b.y - Math.sin(b.angle) * k * 1.6) - 1, 2, 2)
+        }
+        ctx.fillStyle = PAL.white
+        ctx.fillRect(Math.round(x) - 1, Math.round(b.y) - 1, 2, 2)
       }
     }
   }
+
+  /** A bobbing marker over your own plane while you look for it. */
+  private drawYou(x: number, y: number, time: number) {
+    const top = Math.round(y - 28 + Math.sin(time * 5))
+    drawText(this.ctx, 'YOU', x + 1, top, { ...OUTLINE, color: PAL.yellow })
+    this.ctx.fillStyle = PAL.yellow
+    for (let k = 0; k < 3; k++) this.ctx.fillRect(Math.round(x) - 2 + k, top + 9 + k, 5 - k * 2, 1)
+  }
+
+  private drawScores(view: MatchView, you: Side) {
+    const { ctx } = this
+    ctx.fillStyle = '#343458'
+    ctx.fillRect(0, 0, W, HUD_H)
+    ctx.fillStyle = PAL.ink
+    ctx.fillRect(0, HUD_H - 1, W, 1)
+    const flying = SIDES.filter((s) => view.planes[s]!.active)
+    const slot = W / flying.length
+    flying.forEach((side, i) => {
+      const x = Math.round(i * slot + (slot - 60) / 2)
+      ctx.drawImage(art.icons[side]!, x, 4)
+      for (let k = 0; k < 3; k++) ctx.drawImage(k < view.planes[side]!.hp ? art.heart : art.noHeart, x + 21 + k * 7, 5)
+      drawText(ctx, String(view.scores[side]), x + 46, 1, { scale: 2, outline: PAL.ink })
+      if (side !== you) return
+      ctx.fillStyle = PAL.yellow
+      ctx.fillRect(x, HUD_H - 2, 60, 2)
+    })
+  }
+
+  // ---- after it ----
+
+  /** The winner takes a lap of honour. */
+  private drawWin({ view, you, rival }: Extract<Scene, { is: 'win' }>, time: number, fx: Fx) {
+    const side = view.winner!
+    fx.drawSmoke(this.ctx)
+    for (const p of view.pilots) drawPilot(this.ctx, p)
+    const a = time * 2.6
+    this.plane(side, W / 2 + Math.cos(a) * 24, 94 + Math.sin(a) * 20, a + TAU / 4, time, false, false)
+    fx.drawFire(this.ctx)
+    this.drawScores(view, you)
+    const text = side === you ? 'YOU WIN!' : `${rival ?? SIDE_COLORS[side].name} WINS!`
+    drawText(this.ctx, text, W / 2, 32, { ...OUTLINE, scale: text.length > 10 ? 2 : 3, color: side === you ? GOLD : [PAL.white, SIDE_COLORS[side].light], drop: 1 })
+  }
+}
+
+/** Where to draw something at `x`: twice when it sticks out of one side and into the other. */
+function wrapped(x: number): number[] {
+  return x < 18 ? [x, x + W] : x > W - 18 ? [x, x - W] : [x]
 }

@@ -7,6 +7,7 @@
 // and a second one drops late packets instead of resending them, so one lost packet on bad Wi-Fi never
 // holds up the ones behind it (snapshots, inputs).
 import Peer, { type DataConnection } from 'peerjs'
+import { makeBot, type Skill } from '../server/bot'
 import { Hub, type Sock } from '../server/hub'
 import { unpackSnapshot, type ByeReason, type ClientMsg, type ServerEvent, type ServerMsg, type Side, type Snapshot } from '../shared/protocol'
 
@@ -52,10 +53,7 @@ export abstract class Net {
   private timers = new Set<ReturnType<typeof setTimeout>>()
   private wake = () => this.visibility(document.visibilityState === 'visible')
 
-  constructor(
-    protected code: string,
-    protected h: NetHandlers,
-  ) {
+  constructor(protected h: NetHandlers) {
     for (const [target, type] of this.wakeEvents) target.addEventListener(type, this.wake)
     this.keepAwake()
   }
@@ -117,14 +115,9 @@ export abstract class Net {
   }
 }
 
-export class HostNet extends Net {
-  readonly hub: Hub
-
-  constructor(code: string, h: NetHandlers) {
-    super(code, h)
-    this.hub = new Hub((e) => !this.dead && h.event(e))
-    this.register()
-  }
+/** The game runs on this phone. */
+export abstract class LocalNet extends Net {
+  readonly hub = new Hub((e) => !this.dead && this.h.event(e))
 
   send(m: ClientMsg) {
     this.hub.game.handle(0, m)
@@ -137,6 +130,29 @@ export class HostNet extends Net {
   protected override visibility(visible: boolean) {
     super.visibility(visible)
     this.hub.setAway(!visible)
+  }
+}
+
+/** One player against a computer pilot. No network at all. */
+export class SoloNet extends LocalNet {
+  constructor(rival: Skill, h: NetHandlers) {
+    super(h)
+    this.hub.game.seatBot(rival.side, makeBot(rival))
+    this.send({ t: 'start' })
+  }
+}
+
+export class HostNet extends LocalNet {
+  constructor(
+    private code: string,
+    h: NetHandlers,
+  ) {
+    super(h)
+    this.register()
+  }
+
+  protected override visibility(visible: boolean) {
+    super.visibility(visible)
     if (visible && this.peer?.disconnected && !this.peer.destroyed) this.peer.reconnect()
   }
 
@@ -196,11 +212,11 @@ export class GuestNet extends Net {
   private lastData = 0
 
   constructor(
-    code: string,
+    private code: string,
     h: NetHandlers,
     private id: string,
   ) {
-    super(code, h)
+    super(h)
     this.connect()
     this.watch()
   }

@@ -1,5 +1,6 @@
 // All sound is synthesized live with square/triangle/noise waves: no audio files, pure 8-bit.
 const MUTE_KEY = 'biplanes:mute'
+const VOLUME = 0.65
 
 export class Sfx {
   private ctx: AudioContext | null = null
@@ -9,10 +10,10 @@ export class Sfx {
   private musicTimer: ReturnType<typeof setInterval> | null = null
   private nextNote = 0
   private step = 0
+  private eighth = 0.15
   private engOsc: OscillatorNode | null = null
   private engGain: GainNode | null = null
   muted = false
-  unlocked = false
 
   constructor() {
     try {
@@ -32,9 +33,8 @@ export class Sfx {
     try {
       const ctx = new AC()
       this.ctx = ctx
-      this.unlocked = true
       this.master = ctx.createGain()
-      this.master.gain.value = this.muted ? 0 : 0.65
+      this.master.gain.value = this.muted ? 0 : VOLUME
       this.master.connect(ctx.destination)
       this.musicGain = ctx.createGain()
       this.musicGain.gain.value = 0.22
@@ -55,21 +55,15 @@ export class Sfx {
       osc.start()
       this.engOsc = osc
       this.engGain = g
-
     } catch {}
-  }
-
-  setMuted(m: boolean) {
-    this.muted = m
-    try {
-      localStorage.setItem(MUTE_KEY, m ? '1' : '0')
-    } catch {}
-    if (this.ctx && this.master) this.master.gain.setTargetAtTime(m ? 0 : 0.65, this.ctx.currentTime, 0.01)
   }
 
   toggleMute() {
-    this.setMuted(!this.muted)
-    return this.muted
+    this.muted = !this.muted
+    try {
+      localStorage.setItem(MUTE_KEY, this.muted ? '1' : '0')
+    } catch {}
+    if (this.ctx && this.master) this.master.gain.setTargetAtTime(this.muted ? 0 : VOLUME, this.ctx.currentTime, 0.01)
   }
 
   // ---- low level ----
@@ -187,22 +181,6 @@ export class Sfx {
     ;[392, 523, 659, 784].forEach((f, i) => this.tone(f, 0.07, { vol: 0.07, delay: i * 0.055 }))
   }
 
-  title() {
-    const notes: [number, number][] = [
-      [392, 0],
-      [523, 0.12],
-      [659, 0.24],
-      [784, 0.36],
-      [659, 0.56],
-      [784, 0.68],
-      [1047, 0.84],
-    ]
-    for (const [f, d] of notes) {
-      this.tone(f, 0.16, { vol: 0.09, delay: d })
-      this.tone(f / 2, 0.16, { type: 'triangle', vol: 0.1, delay: d })
-    }
-  }
-
   /** `dive` runs from -1 (straight up, labouring) to 1 (straight down, screaming). */
   engine(on: boolean, dive = 0) {
     const ctx = this.ctx
@@ -227,11 +205,12 @@ export class Sfx {
   /** One root per bar, bounced between beats. */
   private static BASS = 'C3 C3 F2 G2  C3 A2 G2 C3  F2 C3 D3 G2  F2 C3 G2 C3'.split(/\s+/)
 
-  music(on: boolean) {
+  /** `rush` is for match point. */
+  music(on: boolean, rush = false) {
+    this.eighth = rush ? 0.125 : 0.15
     if (on === (this.musicTimer !== null) || !this.ctx) return
     if (on) {
       this.nextNote = this.ctx.currentTime + 0.08
-      this.step = 0
       this.musicTimer = setInterval(() => this.schedule(), 40)
     } else {
       clearInterval(this.musicTimer!)
@@ -242,19 +221,20 @@ export class Sfx {
   private schedule() {
     const ctx = this.ctx
     if (!ctx || !this.musicGain) return
-    const eighth = 0.15
     // Timers sleep in a background tab: pick up from now instead of rushing through what was missed.
     this.nextNote = Math.max(this.nextNote, ctx.currentTime)
     while (this.nextNote < ctx.currentTime + 0.15) {
-      const i = this.step++ % Sfx.LEAD.length
+      const i = this.step % Sfx.LEAD.length
+      // Every second time round the melody sits out: bass and drums carry a long match better.
+      const tune = Math.floor(this.step++ / Sfx.LEAD.length) % 2 === 0
       const beat = i % 8
       const delay = this.nextNote - ctx.currentTime
       const lead = Sfx.NOTE[Sfx.LEAD[i]!]
       const root = Sfx.NOTE[Sfx.BASS[i >> 3]!]!
-      if (lead) this.tone(lead, 0.13, { type: 'square', vol: 0.05, delay, dest: this.musicGain })
+      if (lead && tune) this.tone(lead, 0.13, { type: 'square', vol: 0.05, delay, dest: this.musicGain })
       if (beat % 2 === 0) this.tone(beat % 4 ? root * 1.5 : root, 0.14, { type: 'triangle', vol: 0.16, delay, dest: this.musicGain })
       if (beat % 4 === 2) this.noise(0.05, 0.05, 5000, 2000, delay, this.musicGain)
-      this.nextNote += eighth
+      this.nextNote += this.eighth
     }
   }
 }

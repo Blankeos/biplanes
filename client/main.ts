@@ -1,153 +1,154 @@
-// BIPLANES: up to 4-player peer-to-peer dogfight. One phone hosts (runs the game), the rest join by QR/link.
+// BIPLANES. This file runs the show: which game we are in, what happens in it, and which menu is up.
 import '@fontsource/press-start-2p/latin-400.css'
-import QRCode from 'qrcode'
-import { DT, MAX_PLAYERS, SIDES, type ByeReason, type ServerEvent, type Side, type Snapshot, type World } from '../shared/protocol'
-import { SIDE_COLORS, artReady } from './art'
+import { RIVALS } from '../server/bot'
+import { DT, MAX_PLAYERS, SCORE_TO_WIN, SIDES, type ByeReason, type ServerEvent, type Side, type Snapshot, type World } from '../shared/protocol'
+import { SIDE_COLORS, loadArt } from './art'
 import { Sfx } from './audio'
+import { ICONS, drawControls, layout } from './chrome'
 import { Fx } from './fx'
 import { Controls } from './input'
-import { GuestNet, HostNet, type NetHandlers } from './net'
+import { codeInput, onPress, say, showMenu, type Menu } from './menu'
+import { GuestNet, HostNet, SoloNet, type LocalNet, type NetHandlers } from './net'
 import { Predictor, glide } from './predict'
-import { homeUrl, joinUrlFor, newHostUrl, parseRoom } from './room'
-import { Renderer } from './render'
+import { Renderer, type Scene } from './render'
+import { cleanCode, currentPlace, homeUrl, inviteUrl, joinUrlFor, newHostUrl, soloUrl, type Place } from './room'
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
+const canvas = (id: string) => $<HTMLCanvasElement>(id)
 
-const ID_KEY = 'biplanes.id'
+const renderer = new Renderer(canvas('game'))
+const fx = new Fx()
+const sfx = new Sfx()
+const controls = new Controls()
+const calm = matchMedia('(prefers-reduced-motion: reduce)')
+
+/** Names this phone, so a room can give it its seat back. */
 function deviceId() {
-  let id = localStorage.getItem(ID_KEY)
+  const key = 'biplanes.id'
+  let id = localStorage.getItem(key)
   if (!id || !/^[\w-]{6,40}$/.test(id)) {
-    const b = crypto.getRandomValues(new Uint8Array(14))
-    id = 'd-' + Array.from(b, (x) => (x % 36).toString(36)).join('')
-    localStorage.setItem(ID_KEY, id)
+    id = 'd-' + Array.from(crypto.getRandomValues(new Uint8Array(14)), (x) => (x % 36).toString(36)).join('')
+    localStorage.setItem(key, id)
   }
   return id
 }
 
-const canvas = $<HTMLCanvasElement>('game')
-const renderer = new Renderer(canvas)
-const fx = new Fx()
-const sfx = new Sfx()
-const controls = new Controls()
+// ---- the game we are in ----
 
-const panels = {
-  home: $<HTMLDivElement>('panel-home'),
-  join: $<HTMLDivElement>('panel-join'),
-  lobby: $<HTMLDivElement>('panel-lobby'),
-  wait: $<HTMLDivElement>('panel-wait'),
-  connect: $<HTMLDivElement>('panel-connect'),
-  result: $<HTMLDivElement>('panel-result'),
-  pause: $<HTMLDivElement>('panel-pause'),
-  leave: $<HTMLDivElement>('panel-leave'),
+/** Everything that starts over when we go somewhere else. */
+const fresh = () => ({
+  place: { is: 'home' } as Place,
+  /** One of these runs the game or connects to it; neither at home. */
+  local: null as LocalNet | null,
+  guest: null as GuestNet | null,
+  /** A guest's running guess of the world; exists once the host has given us a seat. */
+  predictor: null as Predictor | null,
+  /** Seconds since a guest's last tick. */
+  since: 0,
+  you: 0 as Side,
+  latest: null as Snapshot | null,
+  invite: '',
+  online: false,
+  everOnline: false,
+  bye: null as ByeReason | null,
+  joinedAt: performance.now(),
+  overAt: 0,
+  /** What the previous frame saw, to notice changes. */
+  before: { phase: null as Snapshot['phase'] | null, here: 0, best: 0 },
+  leaving: false,
+  flash: { text: '', until: 0 },
+})
+let at = fresh()
+let joining = false
+/** How far up the ladder the solo player is. */
+let rung = 0
+
+function quit() {
+  at.local?.destroy()
+  at.guest?.destroy()
+  at = fresh()
+  controls.reset()
+  fx.reset()
 }
-const qr = $<HTMLCanvasElement>('qr')
-const qr2 = $<HTMLCanvasElement>('qr2')
-const shareBtn = $<HTMLButtonElement>('share')
-const startBtn = $<HTMLButtonElement>('start')
-const rematchBtn = $<HTMLButtonElement>('rematch')
-const muteBtn = $<HTMLButtonElement>('mute')
-const joinStatus = $<HTMLDivElement>('join-status')
-const joinHint = $<HTMLDivElement>('join-hint')
-const resultTitle = $<HTMLDivElement>('result-title')
-const resultScore = $<HTMLDivElement>('result-score')
-const resultNote = $<HTMLDivElement>('result-note')
-const lobbyPlayers = $<HTMLDivElement>('lobby-players')
-const lobbyCount = $<HTMLDivElement>('lobby-count')
-const lobbyWait = $<HTMLDivElement>('lobby-wait')
-const waitColor = $<HTMLDivElement>('wait-color')
-const waitPlayers = $<HTMLDivElement>('wait-players')
-const homeHost = $<HTMLButtonElement>('home-host')
-const homeJoin = $<HTMLButtonElement>('home-join')
-const codeInput = $<HTMLInputElement>('code-input')
-const codeErr = $<HTMLDivElement>('code-err')
-const codeGo = $<HTMLButtonElement>('code-go')
-const codeBack = $<HTMLButtonElement>('code-back')
-const lobbyHome = $<HTMLButtonElement>('lobby-home')
-const waitHome = $<HTMLButtonElement>('wait-home')
-const connectHome = $<HTMLButtonElement>('connect-home')
-const pauseHome = $<HTMLButtonElement>('pause-home')
-const resultHome = $<HTMLButtonElement>('result-home')
-const resultLobby = $<HTMLButtonElement>('result-lobby')
-const pauseLobby = $<HTMLButtonElement>('pause-lobby')
-const connectTitle = $<HTMLDivElement>('connect-title')
-const codeEl = $<HTMLButtonElement>('code')
-const leaveBtn = $<HTMLButtonElement>('leave')
-const leaveStay = $<HTMLButtonElement>('leave-stay')
-const leaveGo = $<HTMLButtonElement>('leave-go')
 
-
-// ---- the room we are in ----
-
-let roomCode = ''
-/** Exactly one of these is set while in a room. */
-let host: HostNet | null = null
-let guest: GuestNet | null = null
-/** A guest's running guess of the world; exists once the host has given us a seat. */
-let predictor: Predictor | null = null
-let localSide: Side = 0
-let latest: Snapshot | null = null
-let online = false
-let everOnline = false
-let bye: ByeReason | null = null
-let joinedAt = 0
-let lastPhase: Snapshot['phase'] | null = null
-let overAt = 0
-let lastConnected = 0
-
-const connectedCount = (s: Snapshot) => s.connected.filter(Boolean).length
-const inMatch = (s: Snapshot) => s.phase === 'count' || s.phase === 'play'
-
-/** React to what changed since the last frame. */
-function noticeChanges(s: Snapshot, now: number) {
-  const n = connectedCount(s)
-  if (n > lastConnected && lastConnected > 0) sfx.join()
-  lastConnected = n
-  if (s.phase === lastPhase) return
-  if (s.phase === 'over' && lastPhase === 'play') {
-    overAt = now
-    if (s.winner === localSide) sfx.win()
-    else sfx.lose()
+function enter(place: Place) {
+  quit()
+  at.place = place
+  joining = false
+  if (place.is === 'solo') at.local = new SoloNet(RIVALS[rung]!, handlers)
+  else if (place.is === 'room') {
+    if (place.host) at.local = new HostNet(place.code, handlers)
+    else at.guest = new GuestNet(place.code, handlers, deviceId())
+    const mine = at
+    inviteUrl(place.code).then((url) => (mine.invite = url))
   }
-  if (s.phase === 'count' && lastPhase !== 'play') fx.reset()
-  lastPhase = s.phase
+  if (at.local) at.local.hub.input = () => controls.get()
 }
 
-/** Tiny haptic thump on supported phones; skipped when reduced motion is requested. */
-function buzz(pattern: number | number[]) {
-  try {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    navigator.vibrate?.(pattern)
-  } catch {}
+const goTo = (url: string) => {
+  history.pushState(null, '', url)
+  enter(currentPlace())
+}
+addEventListener('popstate', () => {
+  rung = 0
+  enter(currentPlace())
+})
+
+const handlers: NetHandlers = {
+  state: (s) => {
+    if (!at.predictor) return
+    at.everOnline = true
+    at.predictor.receive(s)
+    at.latest = at.predictor.snap
+  },
+  you: (side) => {
+    at.you = side
+    at.predictor = new Predictor(side, (b) => shoot(side, b.x, b.y))
+  },
+  bye: (why) => {
+    at.bye = why
+    at.guest?.destroy()
+    at.predictor = null
+    at.latest = null
+  },
+  online: (on) => {
+    at.online = on
+  },
+  event: happen,
 }
 
-const shoot = (side: Side, x: number, y: number, angle: number) => {
-  sfx.shoot(side === localSide)
-  fx.muzzle(x, y, angle, SIDE_COLORS[side].main)
+// ---- what happens in it ----
+
+const buzz = (pattern: number | number[]) => !calm.matches && navigator.vibrate?.(pattern)
+
+function shoot(side: Side, x: number, y: number) {
+  sfx.shoot(side === at.you)
+  fx.muzzle(x, y)
 }
 
-function applyEvent(e: ServerEvent) {
+function happen(e: ServerEvent) {
   switch (e.t) {
     case 'shoot':
       // A guest already saw and heard its own shot when it pulled the trigger.
-      if (host || e.side !== localSide) shoot(e.side, e.x, e.y, e.angle)
+      if (at.local || e.side !== at.you) shoot(e.side, e.x, e.y)
       break
     case 'hit':
       if (e.hp <= 0) break // the explosion says it all
       sfx.hit()
-      fx.hit(e.x, e.y)
-      if (e.on === localSide) buzz(25)
+      fx.hit(e.x, e.y, e.on)
+      if (e.on === at.you) buzz(25)
       break
     case 'boom':
       sfx.boom()
       fx.boom(e.x, e.y)
       if (e.points) fx.note(e.x, e.y, e.points > 0 ? '+1' : '-1', SIDE_COLORS[e.by ?? e.side].light)
-      if (e.side === localSide) buzz([40, 35, 80])
+      if (e.side === at.you) buzz([40, 35, 80])
       break
     case 'pop':
       sfx.pop()
       fx.hit(e.x, e.y)
       fx.note(e.x, e.y, '+1', SIDE_COLORS[e.side].light)
-      if (e.on === localSide || e.side === localSide) buzz(18)
+      if (e.on === at.you) buzz(18)
       break
     case 'spawn':
       sfx.spawn()
@@ -159,490 +160,281 @@ function applyEvent(e: ServerEvent) {
   }
 }
 
-const handlers: NetHandlers = {
-  state: (s) => {
-    if (!predictor) return
-    everOnline = true
-    predictor.receive(s)
-    latest = predictor.snap
-  },
-  event: applyEvent,
-  you: (side) => {
-    localSide = side
-    predictor = new Predictor(side, (b) => shoot(side, b.x, b.y, b.angle))
-  },
-  bye: (why) => {
-    bye = why
-    guest?.destroy()
-    predictor = null
-    latest = null
-  },
-  online: (on) => {
-    online = on
-  },
+/** React to what changed since the last frame. */
+function notice(s: Snapshot, now: number) {
+  const { before } = at
+  const here = s.connected.filter(Boolean).length
+  if (before.here && here > before.here) sfx.join()
+  before.here = here
+
+  const best = Math.max(...s.scores)
+  if (s.phase === 'play' && best > before.best && best === SCORE_TO_WIN - 1) renderer.announce('MATCH POINT', now / 1000)
+  before.best = best
+
+  if (s.phase === before.phase) return
+  if (s.phase === 'over' && before.phase === 'play') {
+    at.overAt = now
+    if (s.winner === at.you) sfx.win()
+    else sfx.lose()
+  }
+  if (s.phase === 'count' && before.phase !== 'play') fx.reset()
+  before.phase = s.phase
 }
 
-// ---- panels / QR ----
+// ---- menus ----
 
-let joinUrlCache: string | null = null
-async function joinUrl(): Promise<string> {
-  if (joinUrlCache) return joinUrlCache
-  const local = /^(localhost|127\.0\.0\.1|\[?::1\]?|0\.0\.0\.0)$/.test(location.hostname)
-  if (!local) {
-    joinUrlCache = `${location.origin}/?r=${roomCode}`
-    return joinUrlCache
-  }
-  try {
-    const r = await fetch('/api/lan')
-    const j = (await r.json()) as { ips: string[]; port: number }
-    if (j.ips[0]) {
-      joinUrlCache = `http://${j.ips[0]}:${j.port}/?r=${roomCode}`
-      return joinUrlCache
+const BYE: Record<ByeReason, string> = { closed: 'THE HOST LEFT', full: 'ROOM IS FULL', moved: 'OPEN IN ANOTHER TAB' }
+/** Let the last explosion play out before the win scene. */
+const WIN_DELAY = 1100
+
+const flying = (s: Snapshot | null) => !!s && (s.phase === 'count' || s.phase === 'play')
+const home = { do: 'home', label: 'HOME' }
+
+function menuFor(now: number): Menu | null {
+  const { place, latest: s } = at
+  const flash = now < at.flash.until ? at.flash.text : ''
+  if (place.is === 'home') {
+    if (joining) {
+      return {
+        id: 'join',
+        title: 'JOIN GAME',
+        input: true,
+        note: flash,
+        buttons: [
+          { do: 'enter-code', label: 'JOIN', main: true },
+          { do: 'back', label: 'BACK' },
+        ],
+      }
     }
-  } catch {}
-  joinUrlCache = `${location.origin}/?r=${roomCode}`
-  return joinUrlCache
-}
-
-function qrSize(pause: boolean) {
-  const w = innerWidth
-  const h = innerHeight
-  const portrait = h > w
-  if (pause) return Math.round(Math.max(100, Math.min(w * 0.4, h * 0.2, 150)))
-  if (portrait) return Math.round(Math.max(100, Math.min(w * 0.4, h * 0.2, 170)))
-  return Math.round(Math.max(100, Math.min(w * 0.32, h * 0.32, 170)))
-}
-
-let qrToken = 0
-async function drawQR(pause: boolean) {
-  const token = ++qrToken
-  const url = await joinUrl()
-  if (token !== qrToken) return
-  const target = pause ? qr2 : qr
-  const size = qrSize(pause)
-  // Reserve the final size before the async draw so the panel never jumps.
-  target.style.width = `${size}px`
-  target.style.height = `${size}px`
-  const dpr = Math.min(2, window.devicePixelRatio || 1)
-  try {
-    await QRCode.toCanvas(target, url, {
-      width: Math.round(size * dpr),
-      margin: 1,
-      errorCorrectionLevel: 'M',
-      color: { dark: '#101018', light: '#fcfcfc' },
-    })
-  } catch {}
-  // qrcode.toCanvas writes its own CSS size; pin it back to our layout size.
-  target.style.width = `${size}px`
-  target.style.height = `${size}px`
-}
-
-function setText(el: HTMLElement, text: string) {
-  if (el.textContent !== text) el.textContent = text
-}
-function setHTML(el: HTMLElement, html: string) {
-  if (el.innerHTML !== html) el.innerHTML = html
-}
-
-/** Fixed 4-slot roster: joined pilots light up, empty seats stay dim, your own name is underlined. */
-function playersHTML(s: Snapshot): string {
-  const out: string[] = []
-  for (const side of SIDES) {
-    const c = SIDE_COLORS[side]
-    const on = !!s.connected[side]
-    const you = on && side === localSide
-    out.push(`<span class="pilot${on ? ' on' : ' off'}${you ? ' you' : ''}"${on ? ` style="color:${c.light}"` : ''}>${c.name}</span>`)
-  }
-  return out.join('')
-}
-
-const BYE_TEXT: Record<ByeReason, string> = {
-  closed: 'HOST LEFT',
-  full: 'ROOM IS FULL',
-  moved: 'OPEN IN ANOTHER TAB',
-}
-
-let leaveConfirm = false
-let codeCopiedUntil = 0
-let codeCopyFailed = false
-let currentPanel: keyof typeof panels | null = null
-function showPanel(name: keyof typeof panels | null) {
-  if (name === currentPanel) return
-  const prev = currentPanel
-  currentPanel = name
-  for (const k of Object.keys(panels) as (keyof typeof panels)[]) panels[k].hidden = k !== name
-  document.body.classList.toggle('overlay-on', name !== null)
-  if (prev === 'join' && name !== 'join') codeInput.blur()
-  if (name === 'join' && prev !== 'join') setTimeout(() => codeInput.focus(), 30)
-  if (name === 'lobby') drawQR(false)
-  else if (name === 'pause') drawQR(true)
-}
-
-/** Let the last explosion play out before the result covers it. */
-const RESULT_DELAY = 1100
-let homeMode: 'home' | 'join' = 'home'
-
-function updateOverlay(now: number) {
-  const s = latest
-  let panel: keyof typeof panels | null = null
-  if (!roomCode) {
-    showPanel(homeMode === 'join' ? 'join' : 'home')
-    return
-  }
-  const showResult = s?.phase === 'over' && now - overAt > RESULT_DELAY
-  if (host) {
-    if (!s || s.phase === 'wait') panel = 'lobby'
-    else if (showResult) panel = 'result'
-    else if (s.paused) panel = 'pause'
-  } else {
-    if (bye || !online || !s || s.away || s.paused) panel = 'connect'
-    else if (s.phase === 'wait') panel = 'wait'
-    else if (showResult) panel = 'result'
-  }
-  if (leaveConfirm) {
-    if (panel === null && s && inMatch(s)) panel = 'leave'
-    else if (panel !== null) leaveConfirm = false
-  }
-  showPanel(panel)
-
-  if (panel === 'lobby' && s) {
-    const n = connectedCount(s)
-    setHTML(lobbyPlayers, playersHTML(s))
-    setText(lobbyCount, `${n}/${MAX_PLAYERS} PILOTS`)
-    startBtn.disabled = n < 2
-    setText(startBtn, n < 2 ? 'NEED 2+ PILOTS' : 'START')
-    if (now < codeCopiedUntil) {
-      setText(lobbyWait, codeCopyFailed ? 'COPY FAILED' : 'CODE COPIED!')
-      lobbyWait.classList.remove('blink')
-    } else {
-      setText(lobbyWait, !online ? 'OPENING ROOM...' : n < 2 ? 'WAITING...' : 'READY TO START')
-      lobbyWait.classList.toggle('blink', !online || n < 2)
+    return {
+      id: 'home',
+      title: '1-4 PILOTS',
+      buttons: [
+        { do: 'host', label: 'HOST GAME', main: true },
+        { do: 'join', label: 'JOIN' },
+        { do: 'solo', label: 'SOLO' },
+      ],
     }
   }
 
-  if (panel === 'wait' && s) {
-    const c = SIDE_COLORS[localSide]
-    setText(waitColor, `YOU ARE ${c.name}`)
-    waitColor.style.color = c.light
-    setHTML(waitPlayers, playersHTML(s))
+  if (at.guest && (at.bye || !at.online || !s || s.paused)) {
+    const { code } = place as Place & { is: 'room' }
+    if (at.bye) return { id: 'connect', title: 'GAME OVER', note: BYE[at.bye], buttons: [home] }
+    if (at.online && s) return { id: 'connect', title: 'MATCH PAUSED', note: s.away ? 'HOST IS AWAY' : 'A PILOT DROPPED OUT', busy: true, buttons: [home] }
+    const slow = now - at.joinedAt > 6000 && !at.everOnline
+    return { id: 'connect', title: at.everOnline ? 'CONNECTION LOST' : 'JOINING', code, note: slow ? 'CHECK CODE AND WIFI' : 'CALLING THE HOST', busy: true, buttons: [home] }
   }
+  if (!s) return null
 
-  if (panel === 'connect') {
-    const asleep = online && s && (s.away || s.paused)
-    setText(connectTitle, bye === 'closed' ? 'GAME OVER' : bye ? 'NO SEAT' : asleep ? 'MATCH PAUSED' : 'JOINING ROOM')
-    setText(
-      joinStatus,
-      bye ? BYE_TEXT[bye] : asleep ? (s.away ? 'HOST IS AWAY...' : 'WAITING FOR PILOTS...') : everOnline ? 'RECONNECTING...' : 'CONNECTING...',
-    )
-    joinStatus.classList.toggle('blink', !bye)
-    const slow = !bye && !online && now - joinedAt > 6000
-    setHTML(joinHint, slow ? (everOnline ? 'HOLD ON, OR ASK THE HOST<br>TO REOPEN THE GAME.' : 'CANT REACH HOST. CHECK THE CODE<br>AND USE THE SAME WIFI.') : '')
-  }
-
-  if (panel === 'result' && s && s.winner !== null) {
-    const win = s.winner === localSide
-    setText(resultTitle, win ? 'YOU WIN!' : `${SIDE_COLORS[s.winner].name} WINS!`)
-    resultTitle.className = `big ${win ? 'win' : 'lose'}`
-    resultTitle.style.color = win ? 'var(--yellow)' : SIDE_COLORS[s.winner].light
-    const scores: string[] = []
-    for (const side of SIDES) {
-      if (!s.planes[side]!.active) continue
-      const c = SIDE_COLORS[side]
-      scores.push(`<span class="sc" style="color:${c.light}">${c.name} ${s.scores[side] ?? 0}</span>`)
-    }
-    setHTML(resultScore, scores.join(''))
-    resultLobby.hidden = !host
-    if (host) {
-      const ready = SIDES.filter((side) => side !== 0 && s.connected[side] && s.ready[side]).map((side) => SIDE_COLORS[side].name)
-      rematchBtn.disabled = connectedCount(s) < 2
-      setText(rematchBtn, 'REMATCH')
-      setText(resultNote, rematchBtn.disabled ? 'NEED 2+ PILOTS' : ready.length ? `${ready.join(' + ')} READY!` : '')
-    } else {
-      const myReady = !!s.ready[localSide]
-      rematchBtn.disabled = myReady
-      setText(rematchBtn, myReady ? 'WAITING FOR HOST...' : 'REMATCH')
-      setText(resultNote, '')
+  if (at.leaving && flying(s)) {
+    return {
+      id: 'leave',
+      title: place.is === 'solo' ? 'PAUSED' : 'LEAVE MATCH?',
+      buttons: [
+        { do: 'stay', label: place.is === 'solo' ? 'RESUME' : 'STAY', main: true },
+        { do: 'home', label: 'LEAVE' },
+      ],
     }
   }
+  at.leaving = false
+
+  if (at.local && place.is === 'room' && (s.phase === 'wait' || s.paused)) {
+    const here = s.connected.filter(Boolean).length
+    const waiting = s.phase === 'wait'
+    return {
+      id: 'room',
+      title: waiting ? 'SCAN TO JOIN' : 'PILOT DROPPED OUT',
+      code: place.code,
+      link: at.invite,
+      note: flash || (!at.online ? 'OPENING ROOM' : waiting ? `${here}/${MAX_PLAYERS} PILOTS` : 'WAITING'),
+      busy: !flash && (!at.online || !waiting),
+      buttons: [waiting ? { do: 'start', label: 'START', main: true, off: here < 2 } : { do: 'lobby', label: 'LOBBY', main: true }, { do: 'share', label: 'SHARE' }, home],
+    }
+  }
+  if (s.phase === 'wait') return { id: 'wait', title: `YOU ARE ${SIDE_COLORS[at.you].name}`, note: 'HOST STARTS THE MATCH', busy: true, buttons: [home] }
+  if (!won(now)) return null
+
+  if (place.is === 'solo') {
+    const next = s.winner === at.you && rung < RIVALS.length - 1
+    return {
+      id: 'result',
+      title: s.winner !== at.you ? '' : next ? `NEXT UP: ${RIVALS[rung + 1]!.name}` : 'ACE OF ACES',
+      buttons: [next ? { do: 'next', label: 'NEXT RIVAL', main: true } : { do: 'start', label: s.winner === at.you ? 'PLAY AGAIN' : 'TRY AGAIN', main: true }, home],
+    }
+  }
+  if (at.local) {
+    const ready = SIDES.filter((side) => side && s.connected[side] && s.ready[side]).map((side) => SIDE_COLORS[side].name)
+    const enough = s.connected.filter(Boolean).length >= 2
+    return {
+      id: 'result',
+      title: !enough ? 'EVERYONE LEFT' : ready.length ? `${ready.join(' + ')} READY` : '',
+      buttons: [{ do: 'start', label: 'REMATCH', main: true, off: !enough }, { do: 'lobby', label: 'LOBBY' }, home],
+    }
+  }
+  const ready = s.ready[at.you]
+  return { id: 'result', title: ready ? 'WAITING FOR HOST' : '', buttons: [{ do: 'ready', label: ready ? 'READY!' : 'REMATCH', main: true, off: ready }, home] }
 }
 
-// ---- buttons ----
+const won = (now: number) => at.latest?.phase === 'over' && at.latest.winner !== null && now - at.overAt > WIN_DELAY
 
-function leaveRoom() {
-  host?.destroy()
-  guest?.destroy()
-  host = null
-  guest = null
-  predictor = null
-  latest = null
-  roomCode = ''
-  online = false
-  everOnline = false
-  bye = null
-  lastPhase = null
-  lastConnected = 0
-  leaveConfirm = false
-  codeCopiedUntil = 0
-  joinUrlCache = null
-  qrToken++
-  titlePlayed = false
+function flash(text: string) {
+  at.flash = { text, until: performance.now() + 1600 }
+}
+async function copy(text: string, done: string) {
+  await navigator.clipboard.writeText(text).then(
+    () => flash(done),
+    () => flash('COPY FAILED'),
+  )
+}
+
+function leaveMenu(open: boolean) {
+  at.leaving = open
+  controls.reset()
+  if (at.place.is === 'solo') at.local!.hub.setAway(open) // no one else is waiting: stop the clock
+}
+
+function enterCode() {
+  const code = cleanCode(codeInput.value)
+  if (code.length < 4) return flash('4 LETTERS PLEASE')
   codeInput.value = ''
-  codeErr.textContent = ''
-  controls.reset()
-  fx.reset()
+  goTo(joinUrlFor(code))
 }
 
-function enterRoom(code: string, asHost: boolean) {
-  leaveRoom()
-  roomCode = code
-  joinedAt = performance.now()
-  for (const el of [$('code'), $('code2'), $('join-code')]) el.textContent = code
-  codeInput.blur()
-  if (asHost) {
-    localSide = 0
-    host = new HostNet(code, handlers)
-    host.hub.input = () => controls.get()
-  } else {
-    localSide = 1
-    guest = new GuestNet(code, handlers, deviceId())
-  }
-  showPanel(asHost ? 'lobby' : 'connect')
+const actions: Record<string, () => void> = {
+  host: () => goTo(newHostUrl()),
+  join: () => (joining = true),
+  back: () => (joining = false),
+  'enter-code': enterCode,
+  solo: () => {
+    rung = 0
+    goTo(soloUrl())
+  },
+  next: () => {
+    rung++
+    enter(at.place)
+  },
+  home: () => goTo(homeUrl()),
+  start: () => at.local?.send({ t: 'start' }),
+  lobby: () => at.local?.send({ t: 'lobby' }),
+  ready: () => at.guest?.send({ t: 'ready' }),
+  'ask-leave': () => leaveMenu(true),
+  stay: () => leaveMenu(false),
+  copy: () => copy((at.place as Place & { is: 'room' }).code, 'CODE COPIED'),
+  share: () => {
+    if (!navigator.share) return copy(at.invite, 'LINK COPIED')
+    navigator.share({ title: 'BIPLANES', text: 'Join my dogfight!', url: at.invite }).catch(() => {})
+  },
+  mute: () => {
+    sfx.toggleMute()
+    showMute()
+  },
 }
-
-function syncFromLocation() {
-  const r = parseRoom()
-  if (!r.code) {
-    if (roomCode) leaveRoom()
-    homeMode = 'home'
-    showPanel('home')
-    return
-  }
-  if (roomCode === r.code && (host !== null) === r.host) return
-  enterRoom(r.code, r.host)
-}
-
-function navigate(url: string) {
-  history.pushState(null, '', url)
-  syncFromLocation()
-}
-
-addEventListener('popstate', () => syncFromLocation())
-
-function goHome() {
-  sfx.ui()
-  navigate(homeUrl())
-}
-
-/** Accept a typed code or a pasted invite link (…?r=CODE). */
-function normalizeCode(raw: string): string {
-  const fromLink = raw.match(/[?&]r=([A-Za-z0-9]{3,8})/)
-  const code = fromLink ? fromLink[1]! : raw
-  return code.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4)
-}
-
-function submitCode() {
-  const code = normalizeCode(codeInput.value)
-  codeInput.value = code
-  if (code.length !== 4) {
-    codeErr.textContent = 'ENTER THE 4-LETTER ROOM CODE'
-    return
-  }
-  codeErr.textContent = ''
+onPress((action) => {
   sfx.unlock()
+  actions[action]?.()
   sfx.ui()
-  navigate(joinUrlFor(code))
-}
+})
 
-homeHost.addEventListener('click', () => {
-  sfx.unlock()
-  sfx.ui()
-  navigate(newHostUrl())
-})
-homeJoin.addEventListener('click', () => {
-  sfx.unlock()
-  sfx.ui()
-  homeMode = 'join'
-  showPanel('join')
-  codeInput.focus()
-})
-codeBack.addEventListener('click', () => {
-  sfx.ui()
-  codeErr.textContent = ''
-  homeMode = 'home'
-  showPanel('home')
-})
-codeGo.addEventListener('click', submitCode)
 codeInput.addEventListener('input', () => {
-  const v = normalizeCode(codeInput.value)
-  if (codeInput.value !== v) codeInput.value = v
-  codeErr.textContent = ''
+  const clean = cleanCode(codeInput.value)
+  if (codeInput.value !== clean) codeInput.value = clean
 })
-codeInput.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter') submitCode()
-  else if (e.key === 'Escape') codeBack.click()
-})
-for (const btn of [lobbyHome, waitHome, connectHome, pauseHome, resultHome]) btn.addEventListener('click', goHome)
-
-codeEl.addEventListener('click', async () => {
-  if (!roomCode) return
-  sfx.unlock()
-  sfx.ui()
-  try {
-    await navigator.clipboard.writeText(roomCode)
-    codeCopyFailed = false
-  } catch {
-    codeCopyFailed = true
-  }
-  codeCopiedUntil = performance.now() + 1400
-})
-
-leaveBtn.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H6a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4"/><path d="M15 8l4 4-4 4"/><path d="M19 12H9"/></svg>`
-leaveBtn.addEventListener('click', () => {
-  sfx.unlock()
-  sfx.ui()
-  controls.reset()
-  leaveConfirm = true
-  showPanel('leave')
-})
-leaveStay.addEventListener('click', () => {
-  sfx.ui()
-  leaveConfirm = false
-  updateOverlay(performance.now())
-})
-leaveGo.addEventListener('click', () => {
-  leaveConfirm = false
-  goHome()
-})
+codeInput.addEventListener('keydown', (e) => e.key === 'Enter' && enterCode())
 addEventListener('keydown', (e: KeyboardEvent) => {
-  if (e.key === 'Escape' && leaveConfirm) leaveStay.click()
+  if (e.key !== 'Escape' || e.repeat) return
+  if (joining) joining = false
+  else if (flying(at.latest)) leaveMenu(!at.leaving)
 })
 
-function updateMuteIcon() {
-  const m = sfx.muted
-  muteBtn.innerHTML = m
-    ? `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9l5 6M21 9l-5 6"/></svg>`
-    : `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"/></svg>`
-  muteBtn.setAttribute('aria-label', m ? 'unmute sound' : 'mute sound')
-  muteBtn.setAttribute('aria-pressed', String(m))
-}
-updateMuteIcon()
-
-muteBtn.addEventListener('click', (e) => {
-  e.stopPropagation()
-  sfx.unlock()
-  sfx.toggleMute()
-  updateMuteIcon()
-  if (!sfx.muted) sfx.ui()
-})
-
-shareBtn.addEventListener('click', async () => {
-  sfx.unlock()
-  sfx.ui()
-  const url = await joinUrl()
-  const nav = navigator as Navigator & { share?: (d: { title?: string; text?: string; url?: string }) => Promise<void> }
-  if (nav.share) {
-    try {
-      await nav.share({ title: 'BIPLANES', text: 'Join my dogfight!', url })
-      return
-    } catch {}
-  }
-  try {
-    await navigator.clipboard.writeText(url)
-    shareBtn.textContent = 'LINK COPIED!'
-    setTimeout(() => (shareBtn.textContent = 'SHARE LINK'), 1600)
-  } catch {
-    shareBtn.textContent = 'LONG-PRESS URL'
-    setTimeout(() => (shareBtn.textContent = 'SHARE LINK'), 1600)
-  }
-})
-
-startBtn.addEventListener('click', () => {
-  sfx.unlock()
-  sfx.ui()
-  if (!startBtn.disabled) host?.send({ t: 'start' })
-})
-
-rematchBtn.addEventListener('click', () => {
-  sfx.unlock()
-  sfx.ui()
-  if (rematchBtn.disabled) return
-  if (host) host.send({ t: 'start' })
-  else guest?.send({ t: 'ready' })
-})
-for (const btn of [resultLobby, pauseLobby]) {
-  btn.addEventListener('click', () => {
-    sfx.ui()
-    host?.send({ t: 'lobby' })
-  })
+function showMute() {
+  $('mute').innerHTML = sfx.muted ? ICONS.muted : ICONS.sound
+  $('mute').setAttribute('aria-label', sfx.muted ? 'unmute sound' : 'mute sound')
 }
 
-// unlock audio on the first touch / key
-const unlock = () => sfx.unlock()
-for (const type of ['pointerdown', 'pointerup', 'touchend']) addEventListener(type, unlock)
-addEventListener('keydown', unlock)
-
-addEventListener('resize', () => {
-  if (currentPanel === 'lobby') drawQR(false)
-  else if (currentPanel === 'pause') drawQR(true)
-})
-
-// ---- frame ----
-
-let last = performance.now()
-/** Time since a guest's last tick. */
-let acc = 0
-let titlePlayed = false
+// ---- every frame ----
 
 /** Run the ticks that are due and return the world as it looks right now. */
 function advance(dt: number): World | null {
-  if (host) {
-    const rest = host.hub.advance()
-    latest = host.hub.game.snapshot()
-    return glide(latest, latest.inputs, latest.phase === 'play' && !latest.paused ? rest : 0)
+  if (at.local) {
+    // Coming back to the tab must not start the match behind the menu.
+    if (at.leaving && at.place.is === 'solo') at.local.hub.setAway(true)
+    const rest = at.local.hub.advance()
+    const s = (at.latest = at.local.hub.game.snapshot())
+    return glide(s, s.inputs, s.phase === 'play' && !s.paused ? rest : 0)
   }
-  if (!guest || !predictor || !online) return null
-  acc += dt
-  while (acc >= DT) {
-    acc -= DT
-    const msg = predictor.tick(controls.get())
-    if (msg) guest.send(msg)
+  if (!at.guest || !at.predictor || !at.online) return null
+  for (at.since += dt; at.since >= DT; at.since -= DT) {
+    const msg = at.predictor.tick(controls.get())
+    if (msg) at.guest.send(msg)
   }
-  return predictor.view(acc)
+  return at.predictor.view(at.since)
 }
 
-function syncAudio(world: World | null) {
-  const flying = !!world && latest?.phase === 'play' && !latest.paused
-  const own = world?.planes[localSide]
-  sfx.music(flying)
-  sfx.engine(flying && !!own?.alive, own ? Math.sin(own.angle) : 0)
-  if (sfx.unlocked && !titlePlayed && (!roomCode || latest?.phase === 'wait')) {
-    titlePlayed = true
-    sfx.title()
-  }
+const touch = matchMedia('(any-pointer: coarse)')
+
+function sceneFor(world: World | null, now: number): Scene {
+  const { latest: s, you } = at
+  if (!s || !world) return { is: 'title' }
+  if (s.phase === 'wait') return { is: 'runway', here: s.connected, you }
+  const view = { ...s, ...world }
+  const rival = at.place.is === 'solo' ? RIVALS[rung]!.name : undefined
+  if (won(now)) return { is: 'win', view, you, rival }
+  const help = !controls.learned && s.planes[you]!.active && !s.paused ? (touch.matches ? 'LEFT: FLY  RIGHT: FIRE' : 'ARROWS: FLY  SPACE: FIRE') : undefined
+  return { is: 'match', view, you, rival, help }
 }
 
+function describe(scene: Scene): string {
+  if (scene.is === 'runway') return `On the runway: ${SIDES.filter((s) => scene.here[s]).map((s) => SIDE_COLORS[s].name).join(', ')}`
+  if (scene.is === 'win') return scene.view.winner === scene.you ? 'You win!' : `${scene.rival ?? SIDE_COLORS[scene.view.winner!].name} wins!`
+  return ''
+}
+
+function makeSound(world: World | null) {
+  const s = at.latest
+  const on = !!world && s?.phase === 'play' && !s.paused
+  const mine = world?.planes[at.you]
+  sfx.music(on, on && Math.max(...s.scores) === SCORE_TO_WIN - 1)
+  sfx.engine(on && !!mine?.alive, mine ? Math.sin(mine.angle) : 0)
+}
+
+let last = performance.now()
 function frame(now: number) {
   const dt = Math.min(0.25, Math.max(0, (now - last) / 1000))
   last = now
 
   const world = advance(dt)
-  if (latest) noticeChanges(latest, now)
-  fx.update(dt)
-  if (world && latest?.phase === 'play' && !latest.paused) fx.emitTrails(dt, world.planes.map((p, i) => ({ ...p, side: i as Side })))
-  syncAudio(world)
-  renderer.draw(latest && world ? { ...latest, ...world } : null, localSide, now / 1000, fx)
-  updateOverlay(now)
+  const s = at.latest
+  if (s) notice(s, now)
+  const scene = sceneFor(world, now)
+  fx.update(dt, s?.phase === 'play' && !s.paused ? world?.planes : [])
+  if (scene.is === 'win') fx.confetti(dt, scene.view.winner!)
+  makeSound(world)
+  renderer.draw(scene, now / 1000, fx)
+  say(describe(scene))
+  showMenu(menuFor(now))
 
-  const live = !!world && !!latest && inMatch(latest)
-  const flying = live && !latest!.paused && latest!.planes[localSide]!.active
-  if (document.body.classList.contains('playing') !== flying) controls.reset()
-  document.body.classList.toggle('playing', flying)
-  document.body.classList.toggle('inmatch', live)
-
+  const inMatch = !!world && flying(s)
+  const playing = inMatch && !s!.paused && s!.planes[at.you]!.active
+  if (document.body.classList.contains('playing') !== playing) controls.reset()
+  document.body.classList.toggle('playing', playing)
+  document.body.classList.toggle('inmatch', inMatch)
   requestAnimationFrame(frame)
 }
 
-// Wait for the sprite/background images (tiny local assets), then start drawing.
-await artReady
-syncFromLocation()
+// ---- go ----
+
+function resize() {
+  const { roomForMenu } = layout(canvas('ground'))
+  document.body.classList.toggle('roomy', roomForMenu > 200 && innerHeight > innerWidth)
+}
+addEventListener('resize', resize)
+// Browsers only let sound start from a touch or a key.
+for (const type of ['pointerdown', 'pointerup', 'touchend', 'keydown']) addEventListener(type, () => sfx.unlock())
+
+$('leave').innerHTML = ICONS.exit
+showMute()
+drawControls({ pad: canvas('pad-base'), knob: canvas('knob-art'), fire: canvas('fire-art') })
+resize()
+await loadArt()
+enter(currentPlace())
 requestAnimationFrame(frame)

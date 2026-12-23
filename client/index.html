@@ -3,10 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover, user-scalable=no" />
-    <meta name="theme-color" content="#0b0b14" />
-    <meta name="color-scheme" content="dark" />
-    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="theme-color" content="#101018" />
+    <meta name="description" content="8-bit biplane dogfights for 1 to 4 phones" />
     <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="format-detection" content="telephone=no" />
     <title>BIPLANES</title>
@@ -18,128 +18,44 @@
     <script type="module" src="./main.ts"></script>
   </head>
   <body>
-    <div id="app">
-      <div id="stage">
-        <canvas id="game" width="256" height="192" aria-label="Biplanes game"></canvas>
-        <button id="leave" type="button" aria-label="leave match"></button>
-        <button id="mute" type="button" aria-label="mute sound"></button>
-      </div>
+    <canvas id="game" width="256" height="192" role="img" aria-label="The sky over the airfield"></canvas>
+    <canvas id="ground" aria-hidden="true"></canvas>
+    <p id="say" aria-live="polite"></p>
 
-      <div id="controls">
-        <div class="tip">DRAG TO STEER · HOLD TO FIRE</div>
-        <div id="zone-fly" class="zone zone-fly">
-          <div id="pad" class="pad">
-            <span class="arr up"></span>
-            <span class="arr down"></span>
-            <span class="arr left"></span>
-            <span class="arr right"></span>
-            <div id="knob" class="knob"></div>
-          </div>
-        </div>
-        <div id="zone-fire" class="zone zone-fire">
-          <div id="fire" class="fire">FIRE</div>
+    <div id="controls" aria-hidden="true">
+      <div id="zone-fly" class="zone">
+        <div id="pad">
+          <canvas id="pad-base" width="80" height="80"></canvas>
+          <div id="knob"><canvas id="knob-art" width="64" height="34"></canvas></div>
         </div>
       </div>
-
-      <div id="overlay">
-        <div id="panel-home" class="panel" hidden>
-          <div class="kicker">BIPLANES</div>
-          <div class="home-sub">2-4 PLAYER DOGFIGHT</div>
-          <div class="home-actions">
-            <button id="home-host" class="btn" type="button">HOST GAME</button>
-            <button id="home-join" class="btn btn-small" type="button">JOIN WITH CODE</button>
-          </div>
-          <div class="hint">DIRECT P2P · NO INSTALL</div>
-        </div>
-
-        <div id="panel-join" class="panel" hidden>
-          <div class="kicker">JOIN ROOM</div>
-          <input
-            id="code-input"
-            class="code-input"
-            type="text"
-            placeholder="CODE"
-            autocomplete="off"
-            autocapitalize="characters"
-            autocorrect="off"
-            spellcheck="false"
-            enterkeyhint="go"
-            aria-label="Room code"
-          />
-          <div id="code-err" class="hint err"></div>
-          <div class="btn-row">
-            <button id="code-go" class="btn" type="button">JOIN</button>
-            <button id="code-back" class="btn btn-small" type="button">BACK</button>
-          </div>
-        </div>
-
-        <div id="panel-lobby" class="panel panel-lobby" hidden>
-          <div class="kicker">SCAN TO JOIN</div>
-          <div class="lobby-grid">
-            <div class="qr-wrap"><canvas id="qr"></canvas></div>
-            <div class="lobby-info">
-              <div class="room-label">ROOM</div>
-              <button class="code code-copy" id="code" type="button" aria-label="copy room code" title="Copy room code"></button>
-              <div class="players" id="lobby-players"></div>
-              <div class="count" id="lobby-count">1/4 PILOTS</div>
-              <div id="lobby-wait" class="status blink">WAITING...</div>
-            </div>
-          </div>
-          <button id="start" class="btn btn-wide" type="button">START</button>
-          <div class="btn-row">
-            <button id="share" class="btn btn-small" type="button">SHARE LINK</button>
-            <button id="lobby-home" class="btn btn-small" type="button">HOME</button>
-          </div>
-        </div>
-
-        <div id="panel-wait" class="panel" hidden>
-          <div class="kicker">WAITING FOR HOST</div>
-          <div id="wait-color" class="big win">YOU ARE BLUE</div>
-          <div class="players" id="wait-players"></div>
-          <div class="waiting blink">HOST STARTS THE MATCH...</div>
-          <div class="hint">DRAG LEFT TO STEER · HOLD RIGHT TO FIRE</div>
-          <button id="wait-home" class="btn btn-small home-btn" type="button">HOME</button>
-        </div>
-
-        <div id="panel-connect" class="panel" hidden>
-          <div id="connect-title" class="kicker">JOINING ROOM</div>
-          <div id="join-code" class="code"></div>
-          <div id="join-status" class="blink waiting" aria-live="polite">CONNECTING...</div>
-          <div id="join-hint" class="hint"></div>
-          <button id="connect-home" class="btn btn-small home-btn" type="button">HOME</button>
-        </div>
-
-        <div id="panel-result" class="panel" hidden>
-          <div id="result-title" class="big win" aria-live="polite">YOU WIN!</div>
-          <div id="result-score" class="scores"></div>
-          <div id="result-note" class="hint"></div>
-          <button id="rematch" class="btn btn-wide" type="button">REMATCH</button>
-          <div class="btn-row">
-            <button id="result-lobby" class="btn btn-small" type="button">LOBBY</button>
-            <button id="result-home" class="btn btn-small" type="button">HOME</button>
-          </div>
-        </div>
-
-        <div id="panel-leave" class="panel" hidden>
-          <div class="kicker">LEAVE MATCH?</div>
-          <div class="hint leave-hint">YOU WILL DROP OUT OF THE DOGFIGHT</div>
-          <div class="btn-row">
-            <button id="leave-stay" class="btn" type="button">STAY</button>
-            <button id="leave-go" class="btn btn-small" type="button">LEAVE</button>
-          </div>
-        </div>
-
-        <div id="panel-pause" class="panel" hidden>
-          <div class="kicker">PLAYER LEFT</div>
-          <div class="blink waiting">WAITING FOR RECONNECT...</div>
-          <div class="qr-wrap small"><canvas id="qr2"></canvas></div>
-          <div class="code-row"><span class="label">ROOM</span><span id="code2" class="code"></span></div>
-          <div class="btn-row">
-            <button id="pause-lobby" class="btn btn-small" type="button">LOBBY</button>
-            <button id="pause-home" class="btn btn-small" type="button">HOME</button>
-          </div>
-        </div>
+      <div id="zone-fire" class="zone">
+        <div id="fire"><canvas id="fire-art" width="128" height="68"></canvas></div>
       </div>
+    </div>
+
+    <main id="menu" hidden>
+      <h1 id="menu-title"></h1>
+      <canvas id="menu-qr" role="img" aria-label="QR code to join this room"></canvas>
+      <button id="menu-code" type="button" data-do="copy" aria-label="copy room code"></button>
+      <input
+        id="menu-input"
+        type="text"
+        placeholder="CODE"
+        autocomplete="off"
+        autocapitalize="characters"
+        autocorrect="off"
+        spellcheck="false"
+        enterkeyhint="go"
+        aria-label="Room code"
+      />
+      <p id="menu-note" aria-live="polite"></p>
+      <div id="menu-buttons"></div>
+    </main>
+
+    <div id="corner">
+      <button id="leave" type="button" class="key" data-do="ask-leave" aria-label="leave match"></button>
+      <button id="mute" type="button" class="key" data-do="mute"></button>
     </div>
   </body>
 </html>
