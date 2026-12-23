@@ -186,6 +186,7 @@ export function stepWorld(w: World, inputs: readonly Input[], dt: number, onShot
     stepPlane(p, input, dt)
     if (!input.f || p.fire > 1e-6 || p.rolling || crashed(p)) return
     p.fire = FIRE_COOLDOWN
+    p.invuln = 0 // whoever shoots can be shot
     onShot(side, { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE })
   })
   w.bullets = w.bullets.filter((b) => stepBullet(b, dt))

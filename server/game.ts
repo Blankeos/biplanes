@@ -22,7 +22,8 @@ export const DEFAULTS = {
   /** Shorter "get ready" after a frozen match comes back. */
   resumeTime: 1.5,
   respawnTime: 1.5,
-  invulnTime: 1.2,
+  /** Enough to take off and look around; shooting ends it early. */
+  invulnTime: 3,
   scoreToWin: SCORE_TO_WIN,
 }
 export type GameOptions = typeof DEFAULTS
@@ -168,6 +169,10 @@ export class Game implements World {
     this.planes[side] = makePlane(side, false)
   }
 
+  private newPlane(side: Side, active = true): PlaneView {
+    return { ...makePlane(side, active), invuln: active ? this.opts.invulnTime : 0 }
+  }
+
   private startMatch() {
     this.scores = [0, 0, 0, 0]
     this.winner = null
@@ -176,7 +181,7 @@ export class Game implements World {
     this.pilots = []
     this.wasPaused = false
     this.roster = [...this.connected]
-    this.planes = SIDES.map((side) => makePlane(side, this.connected[side]!))
+    this.planes = SIDES.map((side) => this.newPlane(side, this.connected[side]!))
     this.phase = 'count'
     this.count = this.opts.countTime
   }
@@ -240,7 +245,7 @@ export class Game implements World {
       if (!p.active || p.alive) continue
       p.respawn -= DT
       if (p.respawn > 0) continue
-      this.planes[side] = { ...makePlane(side, true), invuln: this.opts.invulnTime }
+      this.planes[side] = this.newPlane(side)
       this.emit({ t: 'spawn', side, x: SPAWNS[side].x, y: PARKED_Y })
     }
 

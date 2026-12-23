@@ -169,7 +169,7 @@ export class Renderer {
   }
 
   private drawFlying(p: PlaneView, side: Side, view: MatchView, you: Side, time: number, fx: Fx) {
-    if (p.invuln > 0 && blink(time, 6)) return
+    if (p.invuln > 0 && view.phase !== 'count' && blink(time, 6)) return
     const facing = Math.cos(p.angle)
     if (Math.abs(facing) > 0.15) this.flipped[side] = facing < 0
     for (const x of wrapped(p.x)) this.plane(side, x, p.y, p.angle, time, fx.isStruck(side), this.flipped[side])

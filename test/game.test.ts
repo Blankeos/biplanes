@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
-import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, type Input, type ServerEvent, type Side } from '../shared/protocol'
+import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, type Input, type PlaneView, type ServerEvent, type Side } from '../shared/protocol'
 import { CRASH_Y, HANGAR, MAX_SPEED, PARKED_Y, SPAWNS, SPEED, STALL, crashed, headingOf, hitsPlane, makePlane, stepPlane, wrapDx, wrapX } from '../shared/physics'
 
 const UP = headingOf(0, -1)
@@ -418,6 +418,18 @@ describe('guns', () => {
     input(r, 0, { f: 1 })
     stepFor(r, 0.4)
     expect(p1.hp).toBe(3)
+  })
+
+  test('everyone takes off shielded, but shooting ends it', () => {
+    const r = rig()
+    begin(r)
+    const [p0, p1] = r.game.planes as [PlaneView, PlaneView]
+    expect(p0.invuln).toBeGreaterThan(2)
+    Object.assign(p0, { y: 100, ...AIRBORNE })
+    input(r, 0, { f: 1 })
+    r.step()
+    expect(p0.invuln).toBe(0)
+    expect(p1.invuln).toBeGreaterThan(2)
   })
 
   test('in a four-way fight any rival counts', () => {
