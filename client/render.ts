@@ -228,7 +228,9 @@ export class Renderer {
       const x = Math.round(i * slot + (slot - 60) / 2)
       ctx.drawImage(art.icons[side]!, x, 4)
       for (let k = 0; k < 3; k++) ctx.drawImage(k < view.planes[side]!.hp ? art.heart : art.noHeart, x + 21 + k * 7, 5)
-      drawText(ctx, String(view.scores[side]), x + 46, 1, { scale: 2, outline: PAL.ink })
+      const score = String(view.scores[side])
+      const small = score.length > 1 && slot < 80 // four pilots, and one just won
+      drawText(ctx, score, x + (small ? 44 : 46), small ? 5 : 1, { scale: small ? 1 : 2, outline: PAL.ink })
       if (side !== you) return
       ctx.fillStyle = PAL.yellow
       ctx.fillRect(x, HUD_H - 2, 60, 2)

@@ -7,7 +7,7 @@ export const HUD_H = 26
 export const PLAY = { x0: 0, x1: WORLD.w, y0: HUD_H + 8, y1: WORLD.h } as const
 export const GROUND_Y = 166
 export const MAX_PLAYERS = 4
-export const SCORE_TO_WIN = 5
+export const SCORE_TO_WIN = 10
 export const START_HP = 3
 
 /** The whole game runs in fixed steps, so every phone computes the same flight from the same inputs. */

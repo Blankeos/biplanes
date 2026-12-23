@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { RIVALS, makeBot, type Skill } from '../server/bot'
 import { Game, type Bot } from '../server/game'
 import { SPAWNS } from '../shared/physics'
-import { NO_INPUT } from '../shared/protocol'
+import { NO_INPUT, type ServerEvent } from '../shared/protocol'
 
 /** Repeatable dice. */
 function dice(seed: number) {
@@ -14,13 +14,14 @@ function dice(seed: number) {
   }
 }
 
-/** Play whole matches against `rival`; `me` flies the player's plane, or nobody does. */
+/** Play short matches against `rival`; `me` flies the player's plane, or nobody does. */
 function matches(rival: Skill, me: Skill | null, count = 20) {
   const tally = { won: 0, crashes: 0, unfinished: 0 }
   for (let i = 0; i < count; i++) {
-    const game = new Game((e) => {
+    const count = (e: ServerEvent) => {
       if (e.t === 'boom' && e.side === rival.side && e.by === null) tally.crashes++
-    })
+    }
+    const game = new Game(count, { scoreToWin: 5 })
     game.seatBot(rival.side, makeBot(rival, dice(i + 1)))
     const player: Bot | null = me && makeBot({ ...me, side: 0 }, dice(i + 1000))
     game.handle(0, { t: 'start' })
