@@ -1,11 +1,13 @@
 // How everything moves: planes, bullets and bailed-out pilots, in a sideways-view arena.
 // Steer toward a heading and the plane always flies forward. Left/right wrap; the top edge
-// bounces; the ground is solid. The host simulation and every guest's prediction run this same
+// levels you out; the ground is solid. The host simulation and every guest's prediction run this same
 // code, so it must stay free of randomness and clocks.
 import { GROUND_Y, HEADINGS, PLAY, START_HP, WORLD, type BulletView, type Input, type PilotView, type PlaneView, type Side, type World } from './protocol'
 
 export const SPEED = 84
 export const TURN_RATE = 4.8 // radians per second
+/** The top edge pushes a climbing nose down to level, harder than any stick can pull it up. */
+const LEVEL_RATE = TURN_RATE * 3
 export const BULLET_SPEED = 230
 export const BULLET_LIFE = 1.7
 export const FIRE_COOLDOWN = 0.2
@@ -74,7 +76,12 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.y += Math.sin(p.angle) * SPEED * dt
   if (p.y < PLAY.y0) {
     p.y = PLAY.y0
-    if (Math.sin(p.angle) < 0) p.angle = normAngle(-p.angle)
+    if (Math.sin(p.angle) < 0) {
+      // Straight up goes over to the right; the margin keeps rounding from deciding.
+      const level = Math.cos(p.angle) > -0.01 ? 0 : Math.PI
+      const diff = normAngle(level - p.angle)
+      p.angle = normAngle(p.angle + Math.sign(diff) * Math.min(LEVEL_RATE * dt, Math.abs(diff)))
+    }
   }
 }
 

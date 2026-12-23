@@ -6,7 +6,6 @@ import {
   NO_INPUT,
   SCORE_TO_WIN,
   SIDES,
-
   type ClientMsg,
   type Input,
   type Phase,
@@ -87,6 +86,9 @@ function cleanInput(a: unknown, f: unknown): Input {
 
 const none = () => SIDES.map(() => false)
 
+/** A computer pilot: looks at the world once per tick and works the same stick and trigger as everyone. */
+export type Bot = (world: World) => Input
+
 export class Game implements World {
   readonly opts: GameOptions
   phase: Phase = 'wait'
@@ -104,6 +106,7 @@ export class Game implements World {
   /** Who belongs to this match, even while disconnected: they get their score back on return. */
   private roster = none()
   private wasPaused = false
+  private bots: Partial<Record<Side, Bot>> = {}
   private queues = SIDES.map(() => new InputQueue())
   private inputs: Input[] = SIDES.map(() => NO_INPUT)
   private nextId = 1
@@ -143,6 +146,11 @@ export class Game implements World {
     } else if (this.roster[side] && !p.active) {
       Object.assign(p, makePlane(side, true), { alive: false, hp: 0, respawn: this.opts.respawnTime })
     }
+  }
+
+  seatBot(side: Side, bot: Bot) {
+    this.bots[side] = bot
+    this.connected[side] = true
   }
 
   disconnect(side: Side) {
@@ -199,7 +207,7 @@ export class Game implements World {
   /** Advance the match by exactly one tick. `held` is the host's own stick: no network, no queue. */
   step(held: Input) {
     this.tick++
-    this.inputs = SIDES.map((s) => (s === 0 ? held : this.queues[s]!.next()))
+    this.inputs = SIDES.map((s) => (s === 0 ? held : (this.bots[s]?.(this) ?? this.queues[s]!.next())))
     if (this.paused) {
       this.wasPaused = true
       return

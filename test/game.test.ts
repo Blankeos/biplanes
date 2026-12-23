@@ -166,7 +166,7 @@ describe('match flow', () => {
 })
 
 describe('flight', () => {
-  test('flies forward, turns to the wanted heading, wraps sideways and bounces off the top', () => {
+  test('flies forward, turns to the wanted heading, wraps sideways', () => {
     const r = rig()
     begin(r)
     const p = r.game.planes[0]!
@@ -176,11 +176,24 @@ describe('flight', () => {
     stepFor(r, 0.4)
     expect(p.angle).toBeCloseTo(Math.atan2(-1, 3), 1)
     input(r, 0, {})
-    place(r, 0, WORLD.w - 1, PLAY.y0 + 1, -Math.PI / 4)
+    place(r, 0, WORLD.w - 1, 90, -Math.PI / 4)
     stepFor(r, 0.05)
     expect(p.x).toBeLessThan(10)
-    expect(p.y).toBeGreaterThanOrEqual(PLAY.y0)
-    expect(p.angle).toBeGreaterThan(0)
+  })
+
+  test('the top edge levels a climb out, whatever the stick says', () => {
+    for (const angle of [-Math.PI / 2, -Math.PI / 4, (-3 * Math.PI) / 4]) {
+      const r = rig()
+      begin(r)
+      const p = r.game.planes[0]!
+      input(r, 0, { a: headingOf(0, -1) })
+      place(r, 0, 128, PLAY.y0 + 1, angle)
+      stepFor(r, 0.3)
+      expect(p.y).toBe(PLAY.y0)
+      // Still going the way it came from, close to level, instead of being thrown at the ground.
+      expect(Math.abs(Math.sin(p.angle))).toBeLessThan(0.35)
+      expect(Math.sign(Math.cos(p.angle))).toBe(angle < -Math.PI / 2 ? -1 : 1)
+    }
   })
 
   test('reversing always climbs, whichever way the plane was going', () => {
