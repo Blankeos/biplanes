@@ -153,6 +153,31 @@ describe('match flow', () => {
     expect(r.game.planes.map((p) => p.active)).toEqual([true, true, false, false])
   })
 
+  test('dropping out while under a parachute: a duel waits for you, a bigger fight goes on without you', () => {
+    const r = rig()
+    begin(r)
+    place(r, 1, 60, 60)
+    eject(r, 1)
+    eject(r, 1)
+    const { y } = r.game.pilots[0]!
+    r.game.disconnect(1)
+    stepFor(r, 1)
+    expect(r.game.pilots[0]!.y).toBe(y)
+    r.game.connect(1, true)
+    stepFor(r, r.game.opts.resumeTime + 0.5)
+    expect(r.game.pilots[0]!.y).toBeGreaterThan(y)
+
+    const four = rig()
+    begin(four, [0, 1, 2])
+    place(four, 1, 60, 60)
+    eject(four, 1)
+    four.game.disconnect(1)
+    four.step()
+    expect(four.game.pilots).toEqual([])
+    expect(four.game.planes[1]!.active).toBe(false)
+    expect(four.game.paused).toBe(false)
+  })
+
   test('a newcomer watches until the next match, even in an abandoned seat', () => {
     const r = rig()
     begin(r)
