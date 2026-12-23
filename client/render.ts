@@ -230,7 +230,7 @@ export class Renderer {
   private drawWayHome(p: PilotView, time: number) {
     if (p.dead) return
     if (!p.landed && !p.chute && !p.popped) return this.drawCue('CHUTE!', p.x, p.y - 36, time)
-    if (p.landed) this.drawYou(p.x, p.y + 12, time)
+    if (p.landed) this.drawYou(p.x, p.y + 3, time)
     // The hangar waves you in, and arrows run the short way there.
     const { ctx } = this
     const top = Math.round(HANGAR.top - 13 + Math.sin(time * 6) * 2)
