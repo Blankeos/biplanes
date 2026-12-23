@@ -22,7 +22,8 @@ export const DEFAULTS = {
   countTime: 2,
   /** Shorter "get ready" after a frozen match comes back. */
   resumeTime: 1.5,
-  respawnTime: 1.5,
+  /** Waiting out a death. Running to the hangar is quicker. */
+  respawnTime: 3.5,
   /** Enough to take off and look around; shooting ends it early. */
   invulnTime: 3,
   scoreToWin: SCORE_TO_WIN,
