@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
 import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, type Input, type ServerEvent, type Side } from '../shared/protocol'
-import { CRASH_Y, HANGAR, MAX_SPEED, SPAWNS, SPEED, crashed, headingOf, hitsPlane, makePlane, stepPlane, wrapDx, wrapX } from '../shared/physics'
+import { CRASH_Y, HANGAR, MAX_SPEED, PARKED_Y, SPAWNS, SPEED, STALL, crashed, headingOf, hitsPlane, makePlane, stepPlane, wrapDx, wrapX } from '../shared/physics'
 
 const UP = headingOf(0, -1)
 const RIGHT = headingOf(1, 0)
@@ -36,9 +36,11 @@ function begin(r: Rig, players: Side[] = [0, 1]) {
   expect(r.game.phase).toBe('play')
 }
 
-/** Put a plane somewhere, unshielded and ready to fire. */
+const AIRBORNE = { rolling: false, rising: false, speed: SPEED }
+
+/** Put a plane somewhere in the air, unshielded and ready to fire. */
 function place(r: Rig, side: Side, x: number, y: number, angle = 0) {
-  return Object.assign(r.game.planes[side]!, { x, y, angle, invuln: 0, fire: 0 })
+  return Object.assign(r.game.planes[side]!, { x, y, angle, invuln: 0, fire: 0, ...AIRBORNE })
 }
 
 /** Side `a` shoots side `b` down from close by. */
@@ -88,6 +90,7 @@ describe('match flow', () => {
   test('a duel freezes when the guest drops and resumes with a countdown', () => {
     const r = rig()
     begin(r)
+    place(r, 0, 60, 60)
     const x = r.game.planes[0]!.x
     r.game.disconnect(1)
     stepFor(r, 1)
@@ -116,7 +119,7 @@ describe('match flow', () => {
     const r = rig()
     begin(r)
     r.game.away = true
-    const x = r.game.planes[1]!.x
+    const { x } = place(r, 1, 60, 60)
     stepFor(r, 0.5)
     expect(r.game.planes[1]!.x).toBe(x)
     r.game.away = false
@@ -165,13 +168,43 @@ describe('match flow', () => {
   })
 })
 
+describe('takeoff', () => {
+  test('planes wait on the ground until someone touches the controls', () => {
+    const r = rig()
+    begin(r)
+    const p = r.game.planes[0]!
+    stepFor(r, 1)
+    expect(p).toMatchObject({ x: SPAWNS[0].x, y: PARKED_Y, rolling: true, speed: 0 })
+    input(r, 0, { f: 1 })
+    stepFor(r, 0.3)
+    expect(p.speed).toBeGreaterThan(20)
+    expect(p.y).toBe(PARKED_Y)
+    expect(r.events.some((e) => e.t === 'shoot')).toBe(false) // no shooting from the ground
+  })
+
+  test('whatever the stick says, every runway clears the hangar', () => {
+    for (const a of [UP, RIGHT, headingOf(-1, 0), headingOf(0, 1)]) {
+      const r = rig()
+      begin(r, [0, 1, 2, 3])
+      for (const side of SIDES) input(r, side, { a })
+      for (let t = 0; t < 2 && r.game.planes.some((p) => p.rolling || p.rising); t += DT) r.step()
+      for (const p of r.game.planes) {
+        expect(p).toMatchObject({ alive: true, rolling: false, rising: false })
+        expect(p.y).toBeLessThan(HANGAR.top)
+        expect(p.speed).toBeGreaterThan(STALL + 15)
+      }
+    }
+  })
+})
+
 describe('flight', () => {
   test('flies forward, turns to the wanted heading, wraps sideways', () => {
     const r = rig()
     begin(r)
-    const p = r.game.planes[0]!
-    expect(p.x).toBeGreaterThan(SPAWNS[0].x)
-    expect(p.y).toBe(SPAWNS[0].y)
+    const p = place(r, 0, 60, 100)
+    stepFor(r, 0.1)
+    expect(p.x).toBeGreaterThan(60)
+    expect(p.y).toBe(100)
     input(r, 0, { a: headingOf(3, -1) }) // the stick is analog, not 8-way
     stepFor(r, 0.4)
     expect(p.angle).toBeCloseTo(Math.atan2(-1, 3), 1)
@@ -183,7 +216,7 @@ describe('flight', () => {
 
   test('climbing costs speed, steeper costs more; diving earns it, and level flight evens it out', () => {
     const after = (angle: number, seconds: number, speed = SPEED) => {
-      const p = { ...makePlane(0, true), y: 100, angle, speed }
+      const p = { ...makePlane(0, true), ...AIRBORNE, y: 100, angle, speed }
       for (let t = 0; t < seconds; t += DT) stepPlane(p, NO_INPUT, DT)
       return p.speed
     }
@@ -201,7 +234,7 @@ describe('flight', () => {
 
   test('climbing too steeply for too long stalls: the nose drops, the stick is dead, and diving saves you', () => {
     for (const angle of [-Math.PI / 2, -1.2, -1.9]) {
-      const p = { ...makePlane(0, true), y: 150, angle }
+      const p = { ...makePlane(0, true), ...AIRBORNE, y: 150, angle }
       const pull = { a: headingOf(Math.cos(angle), Math.sin(angle)), f: 0 } as const
       let t = 0
       for (; !p.stalled && t < 3; t += DT) stepPlane(p, pull, DT)
@@ -217,13 +250,13 @@ describe('flight', () => {
   })
 
   test('a gentle climb can go on for ever', () => {
-    const p = { ...makePlane(0, true), y: 150, angle: -0.35 }
+    const p = { ...makePlane(0, true), ...AIRBORNE, y: 150, angle: -0.35 }
     for (let t = 0; t < 5; t += DT) stepPlane(p, NO_INPUT, DT)
     expect(p.stalled).toBe(false)
   })
 
   test('a slow plane sinks', () => {
-    const p = { ...makePlane(0, true), y: 100, angle: 0, speed: 48 }
+    const p = { ...makePlane(0, true), ...AIRBORNE, y: 100, angle: 0, speed: 48 }
     stepPlane(p, NO_INPUT, DT)
     expect(p.y).toBeGreaterThan(100)
   })
@@ -241,7 +274,7 @@ describe('flight', () => {
   })
 
   test('nobody can sit on the ceiling: even a gentle climb against it ends in a stall', () => {
-    const p = { ...makePlane(0, true), y: PLAY.y0, angle: -0.35 }
+    const p = { ...makePlane(0, true), ...AIRBORNE, y: PLAY.y0, angle: -0.35 }
     let t = 0
     for (; !p.stalled && t < 5; t += DT) stepPlane(p, NO_INPUT, DT)
     expect(p.stalled).toBe(true)
@@ -303,7 +336,7 @@ describe('the hangar', () => {
   })
 
   test('there is room to pass over it', () => {
-    const p = { ...makePlane(0, true), y: HANGAR.top - 8, angle: 0 }
+    const p = { ...makePlane(0, true), ...AIRBORNE, y: HANGAR.top - 8, angle: 0 }
     for (p.x = HANGAR.x - 40; p.x < HANGAR.x + 40; p.x++) expect(crashed(p)).toBe(false)
   })
 
@@ -336,7 +369,7 @@ describe('guns', () => {
   })
 
   test('the hit area follows the fuselage and reaches across the sides', () => {
-    const p = { ...makePlane(0, true), x: 2, y: 100, angle: 0 }
+    const p = { ...makePlane(0, true), ...AIRBORNE, x: 2, y: 100, angle: 0 }
     expect(hitsPlane(14, 100, p)).toBe(true) // nose
     expect(hitsPlane(WORLD.w - 10, 100, p)).toBe(true) // tail, across the seam
     expect(hitsPlane(2, 109, p)).toBe(false) // just under the wheels

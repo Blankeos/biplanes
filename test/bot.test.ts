@@ -24,7 +24,7 @@ function matches(rival: Skill, me: Skill | null, count = 20) {
     game.seatBot(rival.side, makeBot(rival, dice(i + 1)))
     const player: Bot | null = me && makeBot({ ...me, side: 0 }, dice(i + 1000))
     game.handle(0, { t: 'start' })
-    for (let t = 0; t < 60 * 240 && game.phase !== 'over'; t++) game.step(player?.(game) ?? NO_INPUT)
+    for (let t = 0; t < 60 * 480 && game.phase !== 'over'; t++) game.step(player?.(game) ?? NO_INPUT)
     if (game.phase !== 'over') tally.unfinished++
     else if (game.winner === 0) tally.won++
   }

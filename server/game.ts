@@ -15,7 +15,7 @@ import {
   type Snapshot,
   type World,
 } from '../shared/protocol'
-import { CRASH_Y, SPAWNS, crashed, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
+import { CRASH_Y, PARKED_Y, SPAWNS, crashed, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
 
 export const DEFAULTS = {
   countTime: 2,
@@ -241,7 +241,7 @@ export class Game implements World {
       p.respawn -= DT
       if (p.respawn > 0) continue
       this.planes[side] = { ...makePlane(side, true), invuln: this.opts.invulnTime }
-      this.emit({ t: 'spawn', side, x: SPAWNS[side].x, y: SPAWNS[side].y })
+      this.emit({ t: 'spawn', side, x: SPAWNS[side].x, y: PARKED_Y })
     }
 
     stepWorld(this, this.inputs, DT, (side, b) => {

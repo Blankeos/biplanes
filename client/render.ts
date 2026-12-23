@@ -1,6 +1,6 @@
 // Draws the 256x192 screen. Everything lands on whole pixels in solid colours; CSS scales it up.
 import { GROUND_Y, SIDES, WORLD, type PlaneView, type Side, type Snapshot, type World } from '../shared/protocol'
-import { HANGAR, SPAWNS } from '../shared/physics'
+import { HANGAR, PARKED_Y, SPAWNS } from '../shared/physics'
 import { PAL, SIDE_COLORS, art, drawPilot, drawPlane } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
@@ -129,12 +129,13 @@ export class Renderer {
 
   private drawRunway(here: boolean[], you: Side | null, time: number) {
     SIDES.forEach((side) => {
-      const x = 47 + side * 54
-      const y = GROUND_Y - 6
+      const { x, angle } = SPAWNS[side]
+      const y = PARKED_Y
       if (!here[side]) return drawText(this.ctx, '?', x + 1, y - 6, { ...OUTLINE, color: '#a8c8a0' })
-      this.plane(side, x, y, 0, time, false, false)
+      this.plane(side, x, y, angle, time)
       if (side === you) this.drawYou(x, y, time)
-      else drawText(this.ctx, SIDE_COLORS[side].name, x + 1, y - 24, { ...OUTLINE, color: SIDE_COLORS[side].light })
+      // Neighbours stand close: the ones in front carry their names higher.
+      else drawText(this.ctx, SIDE_COLORS[side].name, Math.max(26, Math.min(W - 26, x + 1)), y - (side < 2 ? 24 : 34), { ...OUTLINE, color: SIDE_COLORS[side].light })
     })
   }
 
@@ -163,8 +164,7 @@ export class Renderer {
     if (help) drawText(ctx, help, W / 2, 178, { ...OUTLINE })
     if (!me.active) drawText(ctx, 'NEXT MATCH IS YOURS', W / 2, 28, { ...OUTLINE })
     else if (!me.alive && view.phase === 'play') {
-      const at = SPAWNS[you]
-      drawText(ctx, String(Math.max(1, Math.ceil(me.respawn * 2))), at.x, at.y - 8, { ...OUTLINE, scale: 2, color: GOLD })
+      drawText(ctx, String(Math.max(1, Math.ceil(me.respawn * 2))), SPAWNS[you].x, PARKED_Y - 12, { ...OUTLINE, scale: 2, color: GOLD })
     }
   }
 

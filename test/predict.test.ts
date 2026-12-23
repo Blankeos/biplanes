@@ -122,6 +122,7 @@ describe('guest prediction', () => {
 })
 
 describe('when the host goes quiet', () => {
+  const RIGHT: Input = { a: headingOf(1, 0), f: 0 }
   const playing = () => {
     const game = new Game(() => {}, { countTime: 0.01 })
     game.connect(1, false)
@@ -134,9 +135,9 @@ describe('when the host goes quiet', () => {
   test('the guest freezes instead of flying off on its own', () => {
     const p = new Predictor(1)
     p.receive(unpackSnapshot(packSnapshot(playing().snapshot())))
-    for (let i = 0; i < 60; i++) p.tick(NO_INPUT)
+    for (let i = 0; i < 60; i++) p.tick(RIGHT)
     const x = p.view(0)!.planes[1]!.x
-    for (let i = 0; i < 60; i++) expect(p.tick(NO_INPUT)).toBeNull()
+    for (let i = 0; i < 60; i++) expect(p.tick(RIGHT)).toBeNull()
     expect(p.view(0.01)!.planes[1]!.x).toBe(x)
   })
 
@@ -158,7 +159,7 @@ test('a snapshot survives the wire and a busy one still fits in a network packet
   const s: Snapshot = {
     ...game.snapshot(),
     tick: 36_000,
-    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, speed: 84.25, stalled: true, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
+    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, speed: 84.25, rolling: false, rising: true, stalled: true, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
     phase: 'play',
     away: true,
     winner: 2,

@@ -1,5 +1,5 @@
 // How everything moves: planes, bullets and bailed-out pilots, in a sideways-view arena.
-// Steer toward a heading and the plane always flies forward. Left/right wrap; the top edge is a
+// Planes roll, lift off, and then always fly forward toward the heading you steer. Left/right wrap; the top edge is a
 // ceiling; the ground is solid. The host simulation and every guest's prediction run this same
 // code, so it must stay free of randomness and clocks.
 import { GROUND_Y, HEADINGS, PLAY, START_HP, WORLD, type BulletView, type Input, type PilotView, type PlaneView, type Side, type World } from './protocol'
@@ -35,13 +35,20 @@ export const HULL_HALF = 6
 export const HULL_R = 7
 export const PILOT_R = 8
 
-/** Everyone starts level: a pilot who hesitates should not meet the ground first. */
-export const SPAWNS: Record<Side, { x: number; y: number; angle: number }> = {
-  0: { x: 42, y: 100, angle: 0 },
-  1: { x: 214, y: 100, angle: Math.PI },
-  2: { x: 42, y: 58, angle: 0 },
-  3: { x: 214, y: 58, angle: Math.PI },
+/** Parked at the ends of the field, facing the hangar. */
+export const PARKED_Y = CRASH_Y - 1
+export const SPAWNS: Record<Side, { x: number; angle: number }> = {
+  0: { x: 18, angle: 0 },
+  1: { x: WORLD.w - 18, angle: Math.PI },
+  2: { x: 44, angle: 0 },
+  3: { x: WORLD.w - 44, angle: Math.PI },
 }
+/** Speeding up along the runway, px/s per second, until the wheels come off. */
+const ROLL = 90
+const LIFTOFF = 62
+/** Takeoff power lasts until the plane is well over the hangar. No stick can point it lower than this angle before. */
+const CLIMB_OUT = 0.6
+const AIRBORNE_Y = HANGAR.top - 22
 
 const TAU = Math.PI * 2
 
@@ -72,20 +79,31 @@ export function headingOf(dx: number, dy: number): number {
 
 export function makePlane(side: Side, active: boolean): PlaneView {
   const sp = SPAWNS[side]
-  return { x: sp.x, y: sp.y, angle: sp.angle, speed: SPEED, stalled: false, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
+  return { x: sp.x, y: PARKED_Y, angle: sp.angle, speed: 0, rolling: true, rising: false, stalled: false, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
 }
 
 export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.fire = Math.max(0, p.fire - dt)
   p.invuln = Math.max(0, p.invuln - dt)
 
+  if (p.rolling) {
+    // The throttle is automatic: touch anything and off it goes.
+    if (input.a >= 0 || input.f || p.speed > 0) p.speed += ROLL * dt
+    p.x = wrapX(p.x + Math.cos(p.angle) * p.speed * dt)
+    if (p.speed < LIFTOFF) return
+    p.rolling = false
+    p.rising = true
+  }
+  let wanted = input.a >= 0 ? (input.a / HEADINGS) * TAU : null
+  if (p.rising && (wanted === null || Math.sin(wanted) > -Math.sin(CLIMB_OUT))) wanted = Math.cos(p.angle) > -0.01 ? -CLIMB_OUT : Math.PI + CLIMB_OUT
+
   if (p.stalled) {
     // Nobody is steering. Straight up falls over to the right; the margin keeps rounding from deciding.
     const down = Math.cos(p.angle) > -0.01 ? 1 : -1
     const left = Math.abs(normAngle(Math.PI / 2 - p.angle))
     p.angle = normAngle(p.angle + down * Math.min(DROOP * dt, left))
-  } else if (input.a >= 0) {
-    const diff = normAngle((input.a / HEADINGS) * TAU - p.angle)
+  } else if (wanted !== null) {
+    const diff = normAngle(wanted - p.angle)
     const max = TURN_RATE * dt
     // A full reversal is a coin flip between two turns; always take the one that climbs, away
     // from the ground. Without a rule, tiny rounding makes phones disagree about the direction.
@@ -94,7 +112,7 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   }
 
   // Height is speed: climbing spends it, diving earns it, and the engine evens it out.
-  const pull = THRUST * (SPEED - p.speed) + GRAVITY * Math.sin(p.angle)
+  const pull = p.rising ? ROLL / 2 : THRUST * (SPEED - p.speed) + GRAVITY * Math.sin(p.angle)
   p.speed = Math.max(0, Math.min(MAX_SPEED, p.speed + pull * dt))
   p.stalled = p.speed < (p.stalled ? RECOVERED : STALL)
 
@@ -102,6 +120,7 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.y += (Math.sin(p.angle) * p.speed + Math.max(0, LIFT - p.speed) * 0.5) * dt
   // A hard ceiling: you stay pressed against it, still pointing wherever you were pointing, until
   // the air up there is too thin to hold you.
+  if (p.y < AIRBORNE_Y) p.rising = false
   if (p.y < PLAY.y0) {
     p.y = PLAY.y0
     p.speed = Math.max(0, p.speed - THIN_AIR * dt)
@@ -165,7 +184,7 @@ export function stepWorld(w: World, inputs: readonly Input[], dt: number, onShot
     const side = i as Side
     const input = inputs[side]!
     stepPlane(p, input, dt)
-    if (!input.f || p.fire > 1e-6 || crashed(p)) return
+    if (!input.f || p.fire > 1e-6 || p.rolling || crashed(p)) return
     p.fire = FIRE_COOLDOWN
     onShot(side, { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE })
   })

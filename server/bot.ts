@@ -55,6 +55,8 @@ export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
     const me = world.planes[skill.side]!
     if (!me.alive) return (input = { a: -1, f: 0 })
 
+    if (me.rolling || me.rising) return (input = { a: headingOf(Math.cos(me.angle), -1), f: 0 })
+
     chase -= DT
     if (chase <= 0) {
       resting = !resting
