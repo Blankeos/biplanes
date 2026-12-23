@@ -5,7 +5,6 @@ import backgroundUrl from './background.png'
 import cloudsUrl from './clouds.png'
 import housesUrl from './sprites-houses.png'
 import hudUrl from './sprites-hud.png'
-import landUrl from './sprites-pilot-land.png'
 import pilotUrl from './sprites-pilot.png'
 import planesUrl from './sprites-planes.png'
 
@@ -124,7 +123,7 @@ function buildHangar(): Sprite {
   return c
 }
 
-function build([background, clouds, houses, hud, land, pilot, planes]: HTMLImageElement[]) {
+function build([background, clouds, houses, hud, pilot, planes]: HTMLImageElement[]) {
   const perSide = <T>(make: (side: Side, sx: number, sy: number) => T) => SIDES.map((s) => make(s, (s % 2) * 32, s >= 2 ? 32 : 0))
   return {
     background: airfield(background!),
@@ -142,7 +141,12 @@ function build([background, clouds, houses, hud, land, pilot, planes]: HTMLImage
       ]
     }),
     icons: perSide((side, sx, sy) => cut(hud!, sx + 6, sy + 11, 19, 10, markWings(side, 4, [1, 8]))),
-    landed: perSide((side) => cut(land!, 22, 29, 20, 9, dressPilot(side))),
+    /** On foot, facing right: standing, then two steps of a run. */
+    onFoot: SIDES.map((side) => {
+      const { main, dark } = SIDE_COLORS[side]
+      const colors = { o: PAL.ink, r: main, d: dark, s: '#f8b878', W: PAL.white }
+      return LEGS.map((legs) => pixels([...RUNNER, ...legs], colors))
+    }),
     pilots: perSide((side) => {
       const pose = (p: Pose) => cut(pilot!, POSES[p].sx, POSES[p].sy, 32, 32, dressPilot(side))
       return { falling: pose('falling'), chute: pose('chute'), popped: pose('popped') }
@@ -155,8 +159,15 @@ function build([background, clouds, houses, hud, land, pilot, planes]: HTMLImage
 /** Filled in by loadArt(), before the first frame. */
 export let art: ReturnType<typeof build>
 export async function loadArt() {
-  art = build(await Promise.all([backgroundUrl, cloudsUrl, housesUrl, hudUrl, landUrl, pilotUrl, planesUrl].map(loadImage)))
+  art = build(await Promise.all([backgroundUrl, cloudsUrl, housesUrl, hudUrl, pilotUrl, planesUrl].map(loadImage)))
 }
+
+const RUNNER = ['..oooo..', '.orrrro.', '.odosso.', '.oWWWo..', '.orrrso.', '.odrro..', '..oooo..']
+const LEGS = [
+  ['..oooo..', '..o..o..', '..o..o..', '..oo.oo.'],
+  ['..ooooo.', '.oo..oo.', 'oo....oo', 'o.......'],
+  ['...oo...', '...oo...', '..oo....', '...oo...'],
+]
 
 const HEART = ['.oo.oo.', 'oRRoRRo', 'oWRRRRo', 'oRRRRRo', '.oRRRo.', '..oRo..', '...o...']
 
@@ -184,11 +195,18 @@ export function drawPlane(ctx: CanvasRenderingContext2D, side: Side, angle: numb
   ctx.restore()
 }
 
-/** The little pilot: tumbling, swaying under the chute, or landed. */
-export function drawPilot(ctx: CanvasRenderingContext2D, p: PilotView) {
+/** The little pilot: tumbling, swaying under the chute, or on foot. */
+export function drawPilot(ctx: CanvasRenderingContext2D, p: PilotView, time: number) {
   const x = Math.round(p.x)
   const y = Math.round(p.y)
-  if (p.landed) return ctx.drawImage(art.landed[p.side]!, x - 10, y - 9)
-  const pose: Pose = p.popped ? 'popped' : p.chute ? 'chute' : 'falling'
-  ctx.drawImage(art.pilots[p.side]![pose], x - 16, y - POSES[pose].bottom)
+  if (p.dead) return
+  if (!p.landed) {
+    const pose: Pose = p.popped ? 'popped' : p.chute ? 'chute' : 'falling'
+    return ctx.drawImage(art.pilots[p.side]![pose], x - 16, y - POSES[pose].bottom)
+  }
+  ctx.save()
+  ctx.translate(x, y - 11)
+  if (p.vx < 0) ctx.scale(-1, 1)
+  ctx.drawImage(art.onFoot[p.side]![p.vx ? 1 + (Math.floor(time * 10) % 2) : 0]!, -4, 0)
+  ctx.restore()
 }

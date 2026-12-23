@@ -148,7 +148,7 @@ export class Renderer {
     ctx.translate(...fx.jolt)
     view.planes.forEach((p, i) => p.active && p.alive && this.drawFlying(p, i as Side, view, you, time, fx))
     this.drawBullets(view)
-    for (const p of view.pilots) for (const x of wrapped(p.x)) drawPilot(ctx, { ...p, x })
+    for (const p of view.pilots) for (const x of wrapped(p.x)) drawPilot(ctx, { ...p, x }, time)
     fx.drawFire(ctx)
     ctx.restore()
     this.drawScores(view, you)
@@ -243,7 +243,7 @@ export class Renderer {
   private drawWin({ view, you, rival }: Extract<Scene, { is: 'win' }>, time: number, fx: Fx) {
     const side = view.winner!
     fx.drawSmoke(this.ctx)
-    for (const p of view.pilots) drawPilot(this.ctx, p)
+    for (const p of view.pilots) drawPilot(this.ctx, p, time)
     const a = time * 2.6
     this.plane(side, W / 2 + Math.cos(a) * 24, 94 + Math.sin(a) * 20, a + TAU / 4, time, false, false)
     fx.drawFire(this.ctx)
