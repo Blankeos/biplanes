@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { Predictor } from '../client/predict'
 import { Game } from '../server/game'
 import { headingOf, wrapDx } from '../shared/physics'
-import { NO_INPUT, SIDES, packSnapshot, unpackSnapshot, type ClientMsg, type Input, type PackedSnapshot, type PlaneView, type Snapshot } from '../shared/protocol'
+import { NO_INPUT, SIDES, packSnapshot, unpackSnapshot, type ClientMsg, type Input, type PackedSnapshot, type PilotView, type PlaneView, type Snapshot, type World } from '../shared/protocol'
 
 function rng(seed: number) {
   return () => {
@@ -22,7 +22,7 @@ interface Link {
 type Fly = (side: 0 | 1, t: number, me: PlaneView | undefined) => Input
 
 /** Play `ticks` of a duel; `fly` gives each side's stick, from what that phone shows. Returns what the guest saw next to the truth. */
-function duel(link: Link, ticks: number, fly: Fly) {
+function duel(link: Link, ticks: number, fly: Fly, look: (t: number, host: World, guest: World) => void = () => {}) {
   const rand = rng(7)
   let t = 0
   const hostShots: number[] = []
@@ -58,6 +58,7 @@ function duel(link: Link, ticks: number, fly: Fly) {
     if (msg) send(() => game.handle(1, msg))
     const v = guest.view(0)
     if (v && guest.snap!.phase === 'play') {
+      look(t, game, v)
       const p = v.planes[1]!
       seen.push({ n, x: p.x, y: p.y })
       if (seen.length > 1) jump = Math.max(jump, Math.hypot(wrapDx(lastX, p.x), p.y - lastY))
@@ -114,6 +115,27 @@ describe('guest prediction', () => {
     expect(r.jump).toBeLessThan(5)
   })
 
+  test('bailing out, the chute and the run home answer on the same tick, and match the host', () => {
+    const truth: Pick<PilotView, 'x' | 'y' | 'chute' | 'landed'>[] = []
+    const seen: typeof truth = []
+    // Up for 1.5 s, out, chute half a second later, then run for the hangar.
+    const plan: Fly = (side, t) => ({ a: t < 100 ? headingOf(side ? -1 : 1, -0.6) : headingOf(side ? -1 : 1, 0), f: 0, e: side && ((t >= 100 && t < 104) || (t >= 130 && t < 134)) ? 1 : 0 })
+    const first = { eject: 0, chute: 0 }
+    const r = duel({ delay: 3, jitter: 3, loss: 0.05 }, 420, plan, (t, host, guest) => {
+      if (host.pilots[0]) truth.push({ ...host.pilots[0] })
+      const mine = guest.pilots[0]
+      if (!mine) return
+      seen.push({ ...mine })
+      first.eject ||= t
+      if (mine.chute) first.chute ||= t
+    })
+    expect(first).toEqual({ eject: 100, chute: 130 })
+    expect(seen.some((p) => p.landed)).toBe(true)
+    // Same flight, only earlier: every spot the guest showed is one the host reached too.
+    for (const p of seen.slice(0, truth.length)) expect(Math.min(...truth.map((o) => Math.hypot(wrapDx(o.x, p.x), o.y - p.y)))).toBeLessThan(3)
+    expect(r.worst).toBeLessThan(10)
+  })
+
   test('pulling the trigger answers on the same tick, once per real shot', () => {
     const r = duel({ delay: 6, jitter: 0, loss: 0 }, 300, (side, t, me) => ({ ...weave(side, t, me), f: side === 1 && t >= 100 && t < 160 ? 1 : 0 }))
     expect(r.shots[0]).toBe(100)
@@ -166,8 +188,8 @@ test('a snapshot survives the wire and a busy one still fits in a network packet
     ready: [false, true, false, true],
     inputs: SIDES.map((i) => ({ a: 200 + i, f: 1, e: i === 2 ? 1 : 0 })),
     acks: [0, 36_000, 36_001, 36_002],
-    bullets: Array.from({ length: 16 }, (_, i) => ({ id: 400 + i, x: 123.45, y: 98.76, angle: -1.2345, side: (i % 4) as 0, life: 1.23 })),
-    pilots: [{ side: 3, x: 1.5, y: 2.5, vx: -3.25, vy: 4, chute: true, popped: false, landed: false, dead: false, by: 1, age: 0.5 }],
+    bullets: Array.from({ length: 12 }, (_, i) => ({ id: 400 + i, x: 123.45, y: 98.76, angle: -1.2345, side: (i % 4) as 0, life: 1.23 })),
+    pilots: SIDES.map((side) => ({ side, x: 201.5, y: 102.25, vx: -33.25, vy: 4, chute: true, popped: false, landed: false, dead: false, by: 1, age: 10.5 })),
   }
   const raw = JSON.stringify({ t: 'state', s: packSnapshot(s) })
   expect(unpackSnapshot(JSON.parse(raw).s)).toEqual(s)
