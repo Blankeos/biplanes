@@ -56,6 +56,21 @@ describe('solo rivals', () => {
     }
   })
 
+  test('they bail out of burning planes, always open the chute, and run home', () => {
+    for (const r of RIVALS) {
+      const seen: string[] = []
+      const game = new Game((e) => 'side' in e && e.side === r.side && seen.push(e.t === 'splat' && e.by === null ? 'fell' : e.t), { scoreToWin: 999 })
+      game.seatBot(r.side, makeBot({ ...r, nerve: 1 }, dice(5)))
+      const player = makeBot({ ...RIVALS[1]!, side: 0 }, dice(6))
+      game.handle(0, { t: 'start' })
+      for (let t = 0; t < 60 * 300; t++) game.step(player(game))
+      expect(seen.filter((t) => t === 'eject').length).toBeGreaterThan(5)
+      expect(seen).not.toContain('fell')
+      // Hardly anyone is still out when time is up, so the rest made it back.
+      expect(seen.filter((t) => t === 'spawn').length).toBeGreaterThan(5)
+    }
+  })
+
   test('each one is harder than the one before', () => {
     const [rookie, veteran, ace] = RIVALS as [Skill, Skill, Skill]
     expect(matches(rookie, veteran).won).toBeGreaterThan(15)
