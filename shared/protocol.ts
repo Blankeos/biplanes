@@ -34,6 +34,7 @@ export interface PlaneView {
   x: number
   y: number
   angle: number // radians; 0 = right, positive = clockwise on screen
+  speed: number // px per second along the nose
   hp: number
   alive: boolean
   active: boolean // playing in the current match
@@ -156,7 +157,7 @@ export function packSnapshot(s: Snapshot): PackedSnapshot {
     bits(s.connected),
     s.inputs.flatMap((i) => [i.a, i.f]),
     s.acks,
-    s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), p.hp, bits([p.alive, p.active]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
+    s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), r2(p.speed), p.hp, bits([p.alive, p.active]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
     s.bullets.map((b) => [b.id, r2(b.x), r2(b.y), r4(b.angle), b.side, r2(b.life)]),
     s.pilots.map((p) => [p.id, p.side, r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), bits([p.chute, p.popped, p.landed]), r2(p.age)]),
   ]
@@ -177,10 +178,11 @@ export function unpackSnapshot(p: PackedSnapshot): Snapshot {
     connected: four(connected),
     inputs: SIDES.map((i) => ({ a: inputs[i * 2]!, f: inputs[i * 2 + 1] ? 1 : 0 })),
     acks,
-    planes: planes.map(([x, y, angle, hp, f, respawn, invuln, fire]) => ({
+    planes: planes.map(([x, y, angle, speed, hp, f, respawn, invuln, fire]) => ({
       x: x!,
       y: y!,
       angle: angle!,
+      speed: speed!,
       hp: hp!,
       alive: bit(f!, 0),
       active: bit(f!, 1),

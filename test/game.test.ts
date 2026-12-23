@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
 import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, type Input, type ServerEvent, type Side } from '../shared/protocol'
-import { CRASH_Y, SPAWNS, headingOf, hitsPlane, makePlane, wrapDx, wrapX } from '../shared/physics'
+import { CRASH_Y, MAX_SPEED, SPAWNS, SPEED, headingOf, hitsPlane, makePlane, stepPlane, wrapDx, wrapX } from '../shared/physics'
 
 const UP = headingOf(0, -1)
 const RIGHT = headingOf(1, 0)
@@ -179,6 +179,24 @@ describe('flight', () => {
     place(r, 0, WORLD.w - 1, 90, -Math.PI / 4)
     stepFor(r, 0.05)
     expect(p.x).toBeLessThan(10)
+  })
+
+  test('climbing costs speed, steeper costs more; diving earns it, and level flight evens it out', () => {
+    const after = (angle: number, seconds: number, speed = SPEED) => {
+      const p = { ...makePlane(0, true), y: 100, angle, speed }
+      for (let t = 0; t < seconds; t += DT) stepPlane(p, NO_INPUT, DT)
+      return p.speed
+    }
+    expect(after(0, 1)).toBe(SPEED)
+    const shallow = after(-0.4, 0.5)
+    const steep = after(-Math.PI / 2, 0.5)
+    expect(shallow).toBeLessThan(SPEED - 5)
+    expect(steep).toBeLessThan(shallow - 5)
+    const dive = after(Math.PI / 2, 0.7)
+    expect(dive).toBeGreaterThan(SPEED + 20)
+    expect(after(Math.PI / 2, 5)).toBeLessThanOrEqual(MAX_SPEED)
+    expect(after(0, 1, dive)).toBeLessThan(dive - 5)
+    expect(after(0, 8, dive)).toBeCloseTo(SPEED, 0)
   })
 
   test('the top edge is a ceiling: no bounce, no wrap, no help with the steering', () => {

@@ -15,7 +15,7 @@ import {
   type Snapshot,
   type World,
 } from '../shared/protocol'
-import { CRASH_Y, SPAWNS, SPEED, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
+import { CRASH_Y, SPAWNS, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
 
 export const DEFAULTS = {
   countTime: 2,
@@ -301,8 +301,8 @@ export class Game implements World {
     p.alive = false
     p.respawn = this.opts.respawnTime
     const low = p.y > GROUND_Y - 36
-    const vx = Math.cos(p.angle) * SPEED
-    const vy = Math.sin(p.angle) * SPEED
+    const vx = Math.cos(p.angle) * p.speed
+    const vy = Math.sin(p.angle) * p.speed
     this.pilots.push({
       id: this.nextId++,
       side,

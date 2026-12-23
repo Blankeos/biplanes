@@ -4,7 +4,13 @@
 // code, so it must stay free of randomness and clocks.
 import { GROUND_Y, HEADINGS, PLAY, START_HP, WORLD, type BulletView, type Input, type PilotView, type PlaneView, type Side, type World } from './protocol'
 
+/** What the engine settles at in level flight. */
 export const SPEED = 84
+export const MAX_SPEED = 130
+/** How quickly speed drifts back to SPEED, per second. */
+const THRUST = 0.5
+/** What a vertical climb costs and a vertical dive gains, px/s per second. */
+const GRAVITY = 42
 export const TURN_RATE = 4.8 // radians per second
 
 export const BULLET_SPEED = 230
@@ -55,7 +61,7 @@ export function headingOf(dx: number, dy: number): number {
 
 export function makePlane(side: Side, active: boolean): PlaneView {
   const sp = SPAWNS[side]
-  return { x: sp.x, y: sp.y, angle: sp.angle, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
+  return { x: sp.x, y: sp.y, angle: sp.angle, speed: SPEED, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
 }
 
 export function stepPlane(p: PlaneView, input: Input, dt: number) {
@@ -71,8 +77,12 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
     p.angle = normAngle(p.angle + dir * Math.min(max, Math.abs(diff)))
   }
 
-  p.x = wrapX(p.x + Math.cos(p.angle) * SPEED * dt)
-  p.y += Math.sin(p.angle) * SPEED * dt
+  // Height is speed: climbing spends it, diving earns it, and the engine evens it out.
+  const pull = THRUST * (SPEED - p.speed) + GRAVITY * Math.sin(p.angle)
+  p.speed = Math.max(0, Math.min(MAX_SPEED, p.speed + pull * dt))
+
+  p.x = wrapX(p.x + Math.cos(p.angle) * p.speed * dt)
+  p.y += Math.sin(p.angle) * p.speed * dt
   // A hard ceiling: you stay pressed against it, still pointing wherever you were pointing.
   p.y = Math.max(PLAY.y0, p.y)
 }

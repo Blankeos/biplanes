@@ -3,7 +3,7 @@ import { describe, expect, test } from 'bun:test'
 import { Predictor } from '../client/predict'
 import { Game } from '../server/game'
 import { headingOf, wrapDx } from '../shared/physics'
-import { NO_INPUT, SIDES, packSnapshot, unpackSnapshot, type ClientMsg, type Input, type PackedSnapshot, type Snapshot } from '../shared/protocol'
+import { NO_INPUT, SIDES, packSnapshot, unpackSnapshot, type ClientMsg, type Input, type PackedSnapshot, type PlaneView, type Snapshot } from '../shared/protocol'
 
 function rng(seed: number) {
   return () => {
@@ -19,8 +19,10 @@ interface Link {
   loss: number
 }
 
-/** Play `ticks` of a duel; `fly` gives each side's stick. Returns what the guest saw next to the truth. */
-function duel(link: Link, ticks: number, fly: (side: 0 | 1, t: number) => Input) {
+type Fly = (side: 0 | 1, t: number, me: PlaneView | undefined) => Input
+
+/** Play `ticks` of a duel; `fly` gives each side's stick, from what that phone shows. Returns what the guest saw next to the truth. */
+function duel(link: Link, ticks: number, fly: Fly) {
   const rand = rng(7)
   let t = 0
   const hostShots: number[] = []
@@ -45,13 +47,13 @@ function duel(link: Link, ticks: number, fly: (side: 0 | 1, t: number) => Input)
     for (const m of wire.filter((w) => w.at <= t)) m.run()
     wire.splice(0, wire.length, ...wire.filter((w) => w.at > t))
 
-    game.step(fly(0, t))
+    game.step(fly(0, t, game.planes[0]))
     truth.set(game.snapshot().acks[1]!, game.planes.map((p) => ({ x: p.x, y: p.y })))
     if (game.tick % 2 === 0) {
       const raw = JSON.stringify(packSnapshot(game.snapshot()))
       send(() => guest.receive(unpackSnapshot(JSON.parse(raw) as PackedSnapshot)))
     }
-    const msg = guest.tick(fly(1, t)) as Extract<ClientMsg, { t: 'input' }> | null
+    const msg = guest.tick(fly(1, t, guest.view(0)?.planes[1])) as Extract<ClientMsg, { t: 'input' }> | null
     if (guest.snap) n++
     if (msg) send(() => game.handle(1, msg))
     const v = guest.view(0)
@@ -73,10 +75,11 @@ function duel(link: Link, ticks: number, fly: (side: 0 | 1, t: number) => Input)
   return { mean: ownError / seen.length, worst: worstOwn, jump, shots, hostShots, seen: seen.length }
 }
 
-/** Weave about without ever diving into the ground. */
-const weave = (side: 0 | 1, t: number): Input => {
+/** Weave about in the middle of the sky. */
+const weave: Fly = (side, t, me) => {
   const phase = Math.floor((t + side * 17) / 23) % 4
-  return { a: [headingOf(1, -0.4), headingOf(1, 0.2), headingOf(-1, -0.5), headingOf(-1, 0.1)][phase]!, f: 0 }
+  const level = me ? Math.max(-0.5, Math.min(0.5, (90 - me.y) / 40)) : 0
+  return { a: headingOf(phase < 2 ? 1 : -1, level + (phase % 2 ? 0.2 : -0.3)), f: 0 }
 }
 
 describe('guest prediction', () => {
@@ -95,7 +98,7 @@ describe('guest prediction', () => {
   })
 
   test('pulling the trigger answers on the same tick, once per real shot', () => {
-    const r = duel({ delay: 6, jitter: 0, loss: 0 }, 300, (side, t) => ({ ...weave(side, t), f: side === 1 && t >= 100 && t < 160 ? 1 : 0 }))
+    const r = duel({ delay: 6, jitter: 0, loss: 0 }, 300, (side, t, me) => ({ ...weave(side, t, me), f: side === 1 && t >= 100 && t < 160 ? 1 : 0 }))
     expect(r.shots[0]).toBe(100)
     expect(r.shots.length).toBe(r.hostShots.length)
   })
@@ -138,7 +141,7 @@ test('a snapshot survives the wire and a busy one still fits in a network packet
   const s: Snapshot = {
     ...game.snapshot(),
     tick: 36_000,
-    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
+    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, speed: 84.25, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
     phase: 'play',
     away: true,
     winner: 2,
