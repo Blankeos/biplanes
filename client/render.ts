@@ -1,6 +1,6 @@
 // Draws the 256x192 screen. Everything lands on whole pixels in solid colours; CSS scales it up.
-import { GROUND_Y, SIDES, WORLD, type PlaneView, type Side, type Snapshot, type World } from '../shared/protocol'
-import { HANGAR, PARKED_Y, SPAWNS } from '../shared/physics'
+import { GROUND_Y, SIDES, WORLD, type PilotView, type PlaneView, type Side, type Snapshot, type World } from '../shared/protocol'
+import { HANGAR, PARKED_Y, SPAWNS, wrapDx, wrapX } from '../shared/physics'
 import { PAL, SIDE_COLORS, art, drawPilot, drawPlane } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
@@ -162,8 +162,11 @@ export class Renderer {
       drawText(ctx, this.banner.text, W / 2, 28, { ...OUTLINE, color: PAL.yellow })
     }
     if (help) drawText(ctx, help, W / 2, 178, { ...OUTLINE })
+    const out = view.pilots.find((p) => p.side === you)
     if (!me.active) drawText(ctx, 'NEXT MATCH IS YOURS', W / 2, 28, { ...OUTLINE })
-    else if (!me.alive && view.phase === 'play') {
+    else if (view.phase !== 'play') return
+    else if (out) this.drawWayHome(out, time)
+    else if (!me.alive || me.empty) {
       drawText(ctx, String(Math.max(1, Math.ceil(me.respawn * 2))), SPAWNS[you].x, PARKED_Y - 12, { ...OUTLINE, scale: 2, color: GOLD })
     }
   }
@@ -214,6 +217,36 @@ export class Renderer {
     drawText(this.ctx, 'YOU', x + 1, top, { ...OUTLINE, color: PAL.yellow })
     this.ctx.fillStyle = PAL.yellow
     for (let k = 0; k < 3; k++) this.ctx.fillRect(Math.round(x) - 2 + k, top + 9 + k, 5 - k * 2, 1)
+  }
+
+  /** A word that wants something done now. */
+  private drawCue(text: string, x: number, y: number, time: number) {
+    const half = text.length * 4 + 2
+    drawText(this.ctx, text, Math.max(half, Math.min(W - half, x + 1)), Math.max(HUD_H + 3, y), { ...OUTLINE, color: blink(time, 4) ? PAL.white : PAL.yellow })
+  }
+
+  /** Bailed out: first the chute, then the hangar. */
+  private drawWayHome(p: PilotView, time: number) {
+    if (p.dead) return
+    if (!p.landed && !p.chute && !p.popped) return this.drawCue('CHUTE!', p.x, p.y - 36, time)
+    if (p.landed) this.drawYou(p.x, p.y, time)
+    // The hangar waves you in, and arrows run the short way there.
+    const { ctx } = this
+    const top = Math.round(HANGAR.top - 13 + Math.sin(time * 6) * 2)
+    for (const [color, grow] of [[PAL.ink, 1], [PAL.yellow, 0]] as const) {
+      ctx.fillStyle = color
+      ctx.fillRect(HANGAR.x - 1 - grow, top - grow, 3 + grow * 2, 4 + grow * 2)
+      for (let k = 0; k < 4; k++) ctx.fillRect(HANGAR.x - 3 + k - grow, top + 4 + k, 7 - k * 2 + grow * 2, 1 + grow)
+    }
+    if (!p.landed) return
+    const to = wrapDx(p.x, HANGAR.x)
+    const way = Math.sign(to)
+    for (let at = 14; at < Math.abs(to) - HANGAR.half - 4; at += 10) {
+      if (Math.floor(at / 10 - time * 6) % 3) continue
+      ctx.fillStyle = PAL.white
+      const x = Math.round(wrapX(p.x + way * at))
+      for (let k = 0; k < 3; k++) ctx.fillRect(x + way * k, GROUND_Y - 6 + k, 1, 5 - k * 2)
+    }
   }
 
   private drawScores(view: MatchView, you: Side) {

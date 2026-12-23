@@ -147,8 +147,19 @@ function happen(e: ServerEvent) {
     case 'pop':
       sfx.pop()
       fx.hit(e.x, e.y)
-      fx.note(e.x, e.y, '+1', SIDE_COLORS[e.side].light)
       if (e.on === at.you) buzz(18)
+      break
+    case 'eject':
+      fx.puff(e.x, e.y)
+      break
+    case 'chute':
+      fx.puff(e.x, e.y - 20)
+      break
+    case 'splat':
+      sfx.hit()
+      fx.puff(e.x, e.y - 3)
+      if (e.points) fx.note(e.x, e.y, e.points > 0 ? '+1' : '-1', SIDE_COLORS[e.by ?? e.side].light)
+      if (e.side === at.you) buzz([40, 35, 80])
       break
     case 'spawn':
       sfx.spawn()

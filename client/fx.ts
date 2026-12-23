@@ -86,6 +86,11 @@ export class Fx {
     this.burst(9, x, y, [30, 100], [0.12, 0.3], { size: [2, 2, 1], color: FIRE, gravity: 30 })
   }
 
+  /** A little cloud of dust or silk. */
+  puff(x: number, y: number) {
+    this.burst(8, x, y, [10, 34], [0.25, 0.5], { size: [3, 3, 2, 1], color: TRAIL, gravity: 0 }, this.smoke)
+  }
+
   muzzle(x: number, y: number) {
     this.sparks.push({ x: x - 1, y: y - 1, vx: 0, vy: 0, gravity: 0, life: 0.05, max: 0.05, size: [3], color: [PAL.white] })
   }
