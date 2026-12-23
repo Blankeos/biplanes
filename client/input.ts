@@ -1,5 +1,5 @@
 // One thumb steers, the other fires. The left half of the control area is the stick and the right
-// half is the trigger, so nobody has to look down to find them. Keyboard (arrows/WASD + space) too.
+// half is the trigger, so nobody has to look down to find them. Keyboard (arrows/WASD, space, E) too.
 import { NO_INPUT, type Input } from '../shared/protocol'
 import { headingOf } from '../shared/physics'
 
@@ -14,6 +14,7 @@ const STEER: Record<string, [number, number]> = {
   KeyS: [0, 1],
 }
 const FIRE = new Set(['Space', 'KeyJ', 'KeyK', 'KeyF'])
+const EJECT = 'KeyE'
 /** Ignore the stick this close to its centre (share of its travel). */
 const DEAD = 0.22
 
@@ -36,7 +37,7 @@ export class Controls {
     this.attachStick($('zone-fly'), $('pad'), $('knob'))
     this.attachTrigger($('zone-fire'), $('fire'))
     addEventListener('keydown', (e: KeyboardEvent) => {
-      if (!(e.code in STEER || FIRE.has(e.code)) || typing() || e.metaKey || e.ctrlKey || e.altKey) return
+      if (!(e.code in STEER || FIRE.has(e.code) || e.code === EJECT) || typing() || e.metaKey || e.ctrlKey || e.altKey) return
       // Space must still press a focused button while a panel is up.
       if (e.target instanceof HTMLButtonElement && !document.body.classList.contains('playing')) return
       e.preventDefault()
@@ -53,7 +54,7 @@ export class Controls {
     let fire = this.trigger
     for (const k of this.keys) {
       if (FIRE.has(k)) fire = true
-      else {
+      else if (k !== EJECT) {
         dx += STEER[k]![0]
         dy += STEER[k]![1]
       }
@@ -61,7 +62,7 @@ export class Controls {
     const a = this.stick >= 0 ? this.stick : dx || dy ? headingOf(dx, dy) : NO_INPUT.a
     this.steered ||= a >= 0
     this.fired ||= fire
-    return { a, f: fire ? 1 : 0 }
+    return { a, f: fire ? 1 : 0, e: this.keys.has(EJECT) ? 1 : 0 }
   }
 
   /** Let go of everything. */

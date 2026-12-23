@@ -27,8 +27,13 @@ export interface Input {
   a: number
   /** Trigger held. */
   f: 0 | 1
+  /** Eject button held. */
+  e: 0 | 1
 }
-export const NO_INPUT: Input = { a: -1, f: 0 }
+export const NO_INPUT: Input = { a: -1, f: 0, e: 0 }
+/** On the wire both buttons share one number. */
+export const buttonsOf = (i: Input) => i.f | (i.e << 1)
+export const toInput = (a: number, buttons: number): Input => ({ a, f: buttons & 1 ? 1 : 0, e: buttons & 2 ? 1 : 0 })
 
 export interface PlaneView {
   x: number
@@ -98,7 +103,7 @@ export type ClientMsg =
   | { t: 'join'; id: string }
   | { t: 'ping' }
   /** One input per client tick, ending at tick `n`; recent ones repeat so a lost packet costs nothing. */
-  | { t: 'input'; n: number; q: [a: number, f: number][] }
+  | { t: 'input'; n: number; q: [a: number, buttons: number][] }
   | { t: 'ready' }
   | { t: 'start' }
   | { t: 'lobby' }
@@ -158,7 +163,7 @@ export function packSnapshot(s: Snapshot): PackedSnapshot {
     s.scores,
     bits(s.ready),
     bits(s.connected),
-    s.inputs.flatMap((i) => [i.a, i.f]),
+    s.inputs.flatMap((i) => [i.a, buttonsOf(i)]),
     s.acks,
     s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), r2(p.speed), p.hp, bits([p.alive, p.active, p.stalled, p.rolling, p.rising]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
     s.bullets.map((b) => [b.id, r2(b.x), r2(b.y), r4(b.angle), b.side, r2(b.life)]),
@@ -179,7 +184,7 @@ export function unpackSnapshot(p: PackedSnapshot): Snapshot {
     scores,
     ready: four(ready),
     connected: four(connected),
-    inputs: SIDES.map((i) => ({ a: inputs[i * 2]!, f: inputs[i * 2 + 1] ? 1 : 0 })),
+    inputs: SIDES.map((i) => toInput(inputs[i * 2]!, inputs[i * 2 + 1]!)),
     acks,
     planes: planes.map(([x, y, angle, speed, hp, f, respawn, invuln, fire]) => ({
       x: x!,

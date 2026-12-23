@@ -79,7 +79,7 @@ function duel(link: Link, ticks: number, fly: Fly) {
 const weave: Fly = (side, t, me) => {
   const phase = Math.floor((t + side * 17) / 23) % 4
   const level = me ? Math.max(-0.5, Math.min(0.5, (90 - me.y) / 40)) : 0
-  return { a: headingOf(phase < 2 ? 1 : -1, level + (phase % 2 ? 0.2 : -0.3)), f: 0 }
+  return { a: headingOf(phase < 2 ? 1 : -1, level + (phase % 2 ? 0.2 : -0.3)), f: 0, e: 0 }
 }
 
 describe('guest prediction', () => {
@@ -101,7 +101,7 @@ describe('guest prediction', () => {
     // Pull straight up until it gives out, catch it, get some speed back, and again.
     const yoyo: Fly = (side, t, me) => {
       const low = !!me && me.y > 120
-      return { a: (t + side * 60) % 200 < 100 ? headingOf(side ? -0.1 : 0.1, -1) : headingOf(1, low ? -0.3 : 0.4), f: 0 }
+      return { a: (t + side * 60) % 200 < 100 ? headingOf(side ? -0.1 : 0.1, -1) : headingOf(1, low ? -0.3 : 0.4), f: 0, e: 0 }
     }
     let stalls = 0
     const r = duel({ delay: 3, jitter: 3, loss: 0.05 }, 1800, (side, t, me) => {
@@ -122,7 +122,7 @@ describe('guest prediction', () => {
 })
 
 describe('when the host goes quiet', () => {
-  const RIGHT: Input = { a: headingOf(1, 0), f: 0 }
+  const RIGHT: Input = { a: headingOf(1, 0), f: 0, e: 0 }
   const playing = () => {
     const game = new Game(() => {}, { countTime: 0.01 })
     game.connect(1, false)
@@ -164,7 +164,7 @@ test('a snapshot survives the wire and a busy one still fits in a network packet
     away: true,
     winner: 2,
     ready: [false, true, false, true],
-    inputs: SIDES.map((i) => ({ a: 200 + i, f: 1 })),
+    inputs: SIDES.map((i) => ({ a: 200 + i, f: 1, e: i === 2 ? 1 : 0 })),
     acks: [0, 36_000, 36_001, 36_002],
     bullets: Array.from({ length: 16 }, (_, i) => ({ id: 400 + i, x: 123.45, y: 98.76, angle: -1.2345, side: (i % 4) as 0, life: 1.23 })),
     pilots: [{ id: 5, side: 3, x: 1.5, y: 2.5, vx: -3.25, vy: 4, chute: true, popped: false, landed: false, age: 0.5 }],

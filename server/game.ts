@@ -6,6 +6,7 @@ import {
   NO_INPUT,
   SCORE_TO_WIN,
   SIDES,
+  toInput,
   type ClientMsg,
   type Input,
   type Phase,
@@ -48,11 +49,11 @@ class InputQueue {
   ack = 0
 
   push(n: number, q: [number, number][]) {
-    q.forEach(([a, f], i) => {
+    q.forEach(([a, buttons], i) => {
       const at = n - q.length + 1 + i
       if (at <= this.newest) return
       this.newest = at
-      this.queue.push({ n: at, input: cleanInput(a, f) })
+      this.queue.push({ n: at, input: cleanInput(a, buttons) })
     })
     if (this.queue.length > MAX_QUEUE) this.queue.splice(0, this.queue.length - MAX_QUEUE)
   }
@@ -81,8 +82,8 @@ class InputQueue {
   }
 }
 
-function cleanInput(a: unknown, f: unknown): Input {
-  return { a: Number.isInteger(a) && (a as number) >= 0 && (a as number) < HEADINGS ? (a as number) : -1, f: f ? 1 : 0 }
+function cleanInput(a: unknown, buttons: unknown): Input {
+  return toInput(Number.isInteger(a) && (a as number) >= 0 && (a as number) < HEADINGS ? (a as number) : -1, Number.isInteger(buttons) ? (buttons as number) : 0)
 }
 
 const none = () => SIDES.map(() => false)

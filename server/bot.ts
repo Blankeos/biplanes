@@ -44,7 +44,7 @@ function flyTo(me: PlaneView, dx: number, dy: number): number {
 
 export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
   const between = (lo: number, hi: number) => lo + random() * (hi - lo)
-  let input: Input = { a: -1, f: 0 }
+  let input: Input = { a: -1, f: 0, e: 0 }
   let look = 0
   let chase = between(2, 4) // seconds left of this attack, then of the rest after it
   let resting = false
@@ -53,9 +53,9 @@ export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
 
   return (world) => {
     const me = world.planes[skill.side]!
-    if (!me.alive) return (input = { a: -1, f: 0 })
+    if (!me.alive) return (input = { a: -1, f: 0, e: 0 })
 
-    if (me.rolling || me.rising) return (input = { a: headingOf(Math.cos(me.angle), -1), f: 0 })
+    if (me.rolling || me.rising) return (input = { a: headingOf(Math.cos(me.angle), -1), f: 0, e: 0 })
 
     chase -= DT
     if (chase <= 0) {
@@ -67,7 +67,7 @@ export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
     // Everyone, even a rookie, sees the ground coming, and the hangar on it.
     const sink = Math.sin(me.angle)
     const pullOut = me.speed / TURN_RATE + 12
-    if (me.y + pullOut * (0.4 + 0.6 * Math.max(0, sink)) > floorAhead(me)) return (input = { a: headingOf(Math.cos(me.angle) < 0 ? -1 : 1, -0.9), f: 0 })
+    if (me.y + pullOut * (0.4 + 0.6 * Math.max(0, sink)) > floorAhead(me)) return (input = { a: headingOf(Math.cos(me.angle) < 0 ? -1 : 1, -0.9), f: 0, e: 0 })
 
     if (--look > 0) return input
     look = Math.round(skill.react * TICK_HZ * between(0.7, 1.3))
@@ -87,10 +87,10 @@ export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
     if (!target || resting) {
       // Drift back to the middle of the sky.
       const middle = (PLAY.y0 + CRASH_Y) / 2
-      return (input = { a: flyTo(me, Math.cos(away), Math.sin(away) * 0.5 + (middle - me.y) / 60), f: 0 })
+      return (input = { a: flyTo(me, Math.cos(away), Math.sin(away) * 0.5 + (middle - me.y) / 60), f: 0, e: 0 })
     }
     const aim = Math.atan2(target.dy, target.dx) + error
     const off = Math.abs(normAngle(aim - me.angle))
-    return (input = { a: flyTo(me, Math.cos(aim), Math.sin(aim)), f: off < 0.22 && target.d < RANGE ? 1 : 0 })
+    return (input = { a: flyTo(me, Math.cos(aim), Math.sin(aim)), f: off < 0.22 && target.d < RANGE ? 1 : 0, e: 0 })
   }
 }

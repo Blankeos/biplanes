@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
-import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, type Input, type PlaneView, type ServerEvent, type Side } from '../shared/protocol'
+import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, buttonsOf, type Input, type PlaneView, type ServerEvent, type Side } from '../shared/protocol'
 import { CRASH_Y, HANGAR, MAX_SPEED, PARKED_Y, SPAWNS, SPEED, STALL, crashed, headingOf, hitsPlane, makePlane, stepPlane, wrapDx, wrapX } from '../shared/physics'
 
 const UP = headingOf(0, -1)
@@ -13,7 +13,7 @@ function rig(opts: Partial<GameOptions> = {}) {
   const held: Input[] = SIDES.map(() => NO_INPUT)
   const n = [0, 0, 0, 0]
   const step = () => {
-    for (const s of [1, 2, 3] as Side[]) if (game.connected[s]) game.handle(s, { t: 'input', n: ++n[s]!, q: [[held[s]!.a, held[s]!.f]] })
+    for (const s of [1, 2, 3] as Side[]) if (game.connected[s]) game.handle(s, { t: 'input', n: ++n[s]!, q: [[held[s]!.a, buttonsOf(held[s]!)]] })
     game.step(held[0]!)
   }
   return { game, events, held, step }
@@ -235,7 +235,7 @@ describe('flight', () => {
   test('climbing too steeply for too long stalls: the nose drops, the stick is dead, and diving saves you', () => {
     for (const angle of [-Math.PI / 2, -1.2, -1.9]) {
       const p = { ...makePlane(0, true), ...AIRBORNE, y: 150, angle }
-      const pull = { a: headingOf(Math.cos(angle), Math.sin(angle)), f: 0 } as const
+      const pull = { a: headingOf(Math.cos(angle), Math.sin(angle)), f: 0, e: 0 } as const
       let t = 0
       for (; !p.stalled && t < 3; t += DT) stepPlane(p, pull, DT)
       expect(p.stalled).toBe(true)

@@ -6,7 +6,7 @@
 // input lands: our plane answers instantly, and rivals and bullets are drawn where our shots will
 // actually meet them. When a rival changed course in the meantime, the correction is blended in.
 import { CRASH_Y, crashed, hitsPlane, normAngle, stepWorld, wrapDx, wrapX } from '../shared/physics'
-import { DT, NO_INPUT, SIDES, type BulletView, type ClientMsg, type Input, type Side, type Snapshot, type World } from '../shared/protocol'
+import { DT, NO_INPUT, SIDES, buttonsOf, type BulletView, type ClientMsg, type Input, type Side, type Snapshot, type World } from '../shared/protocol'
 
 /** Stop guessing once the host has been quiet for this many ticks: freeze rather than fly off. */
 const MAX_AHEAD = 40
@@ -30,7 +30,7 @@ export function cloneWorld(w: World): World {
 /** The world a fraction of a tick later, for screens that draw between ticks. Nothing fires. */
 export function glide(w: World, inputs: readonly Input[], seconds: number): World {
   const out = cloneWorld(w)
-  if (seconds > 0) stepWorld(out, inputs.map((i) => ({ a: i.a, f: 0 })), seconds, () => {})
+  if (seconds > 0) stepWorld(out, inputs.map((i) => ({ ...i, f: 0 })), seconds, () => {})
   return out
 }
 
@@ -97,10 +97,11 @@ export class Predictor {
       return null
     }
     const last = this.recent.at(-1)
-    const changed = !last || last[0] !== input.a || last[1] !== input.f
+    const buttons = buttonsOf(input)
+    const changed = !last || last[0] !== input.a || last[1] !== buttons
     this.n++
     this.pending.push({ n: this.n, input })
-    this.recent.push([input.a, input.f])
+    this.recent.push([input.a, buttons])
     if (this.recent.length > REPEAT) this.recent.shift()
     this.advance(input, true)
     // Every other tick is plenty, except that a change of mind goes out at once.
