@@ -24,7 +24,7 @@ export const TURN_RATE = 4.8 // radians per second
 
 export const BULLET_SPEED = 230
 export const BULLET_LIFE = 1.7
-export const FIRE_COOLDOWN = 0.2
+export const FIRE_COOLDOWN = 0.65
 /** The plane's body touches the ground here: flying into it is a crash. */
 export const CRASH_Y = GROUND_Y - 6
 /** The hangar in the middle of the field. It stops planes and bullets alike. */
