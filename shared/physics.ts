@@ -1,25 +1,28 @@
-// Top-down flight physics in a sideways-view arena: steer toward the pad direction and the
-// plane always flies forward. Left/right wrap; the top edge bounces; the ground is solid.
-// Shared by the host simulation and the client's local prediction, so keep both in sync.
-import { GROUND_Y, PLAY, WORLD, type Input, type PlaneView, type Side } from './protocol'
+// How everything moves: planes, bullets and bailed-out pilots, in a sideways-view arena.
+// Steer toward a heading and the plane always flies forward. Left/right wrap; the top edge
+// bounces; the ground is solid. The host simulation and every guest's prediction run this same
+// code, so it must stay free of randomness and clocks.
+import { GROUND_Y, HEADINGS, PLAY, START_HP, WORLD, type BulletView, type Input, type PilotView, type PlaneView, type Side, type World } from './protocol'
 
-export const HIT_R = 9
-export const PLANE_W = 26
-export const PLANE_H = 15
 export const SPEED = 84
 export const TURN_RATE = 4.8 // radians per second
 export const BULLET_SPEED = 230
 export const BULLET_LIFE = 1.7
-
-export const PLAY_W = PLAY.x1 - PLAY.x0
+export const FIRE_COOLDOWN = 0.2
 /** The plane's body touches the ground here: flying into it is a crash. */
 export const CRASH_Y = GROUND_Y - 6
 
+/** A plane is a capsule along its fuselage, matching the sprite: 26 px nose to tail, 14 px wing to wheels. */
+export const HULL_HALF = 6
+export const HULL_R = 7
+export const PILOT_R = 8
+
+/** Everyone starts level: a pilot who hesitates should not meet the ground first. */
 export const SPAWNS: Record<Side, { x: number; y: number; angle: number }> = {
   0: { x: 42, y: 100, angle: 0 },
   1: { x: 214, y: 100, angle: Math.PI },
-  2: { x: 128, y: 54, angle: Math.PI / 2 },
-  3: { x: 128, y: 142, angle: -Math.PI / 2 },
+  2: { x: 42, y: 58, angle: 0 },
+  3: { x: 214, y: 58, angle: Math.PI },
 }
 
 const TAU = Math.PI * 2
@@ -29,29 +32,10 @@ export function wrapX(x: number): number {
   return r < 0 ? r + WORLD.w : r
 }
 
-export function wrapPoint(p: { x: number; y: number }) {
-  p.x = wrapX(p.x)
-}
-
-/** Bullet/plane hit distance: wraps horizontally only (bullets die at the top and ground). */
-export function hitDist(ax: number, ay: number, bx: number, by: number): number {
-  let dx = bx - ax
-  if (dx > PLAY_W / 2) dx -= PLAY_W
-  else if (dx < -PLAY_W / 2) dx += PLAY_W
-  return Math.hypot(dx, by - ay)
-}
-
-/** Shortest vector from a to b: wraps horizontally only (vertical bounds are walls). */
-export function torusDelta(ax: number, ay: number, bx: number, by: number): { dx: number; dy: number } {
-  let dx = bx - ax
-  if (dx > PLAY_W / 2) dx -= PLAY_W
-  else if (dx < -PLAY_W / 2) dx += PLAY_W
-  return { dx, dy: by - ay }
-}
-
-export function torusDist(ax: number, ay: number, bx: number, by: number): number {
-  const d = torusDelta(ax, ay, bx, by)
-  return Math.hypot(d.dx, d.dy)
+/** Shortest horizontal way from a to b across the wrapping sides. */
+export function wrapDx(ax: number, bx: number): number {
+  const d = wrapX(bx - ax)
+  return d > WORLD.w / 2 ? d - WORLD.w : d
 }
 
 /** Normalize an angle to (-PI, PI]. */
@@ -62,74 +46,99 @@ export function normAngle(a: number): number {
   return a
 }
 
-export function makePlane(side: Side): PlaneView {
-  const sp = SPAWNS[side]
-  return { x: sp.x, y: sp.y, vx: 0, vy: 0, angle: sp.angle, hp: 3, alive: true, active: true, respawn: 0, invuln: 0, fire: 0 }
+/** Turn a direction (screen dx, dy) into a wire heading. */
+export function headingOf(dx: number, dy: number): number {
+  const h = Math.round((Math.atan2(dy, dx) / TAU) * HEADINGS)
+  return (h + HEADINGS) % HEADINGS
 }
 
-export function respawnPlane(p: PlaneView, side: Side, invuln: number) {
+export function makePlane(side: Side, active: boolean): PlaneView {
   const sp = SPAWNS[side]
-  p.x = sp.x
-  p.y = sp.y
-  p.vx = 0
-  p.vy = 0
-  p.angle = sp.angle
-  p.hp = 3
-  p.alive = true
-  p.active = true
-  p.respawn = 0
-  p.invuln = invuln
-  p.fire = 0
+  return { x: sp.x, y: sp.y, angle: sp.angle, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
 }
 
-/** Integrate one alive plane for `dt` seconds. Dead planes are handled by the game (respawn timer). */
 export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.fire = Math.max(0, p.fire - dt)
-  if (p.invuln > 0) p.invuln = Math.max(0, p.invuln - dt)
-  if (!p.alive) {
-    p.vx = 0
-    p.vy = 0
-    return
-  }
+  p.invuln = Math.max(0, p.invuln - dt)
 
-  const ix = (input.r ? 1 : 0) - (input.l ? 1 : 0)
-  const iy = (input.d ? 1 : 0) - (input.u ? 1 : 0)
-  if (ix !== 0 || iy !== 0) {
-    const want = Math.atan2(iy, ix)
-    const diff = normAngle(want - p.angle)
+  if (input.a >= 0) {
+    const diff = normAngle((input.a / HEADINGS) * TAU - p.angle)
     const max = TURN_RATE * dt
-    p.angle = normAngle(p.angle + Math.max(-max, Math.min(max, diff)))
+    // A full reversal is a coin flip between two turns; always take the one that climbs, away
+    // from the ground. Without a rule, tiny rounding makes phones disagree about the direction.
+    const dir = Math.abs(diff) > Math.PI - 0.05 ? (Math.cos(p.angle) > 0.01 ? -1 : 1) : Math.sign(diff)
+    p.angle = normAngle(p.angle + dir * Math.min(max, Math.abs(diff)))
   }
 
-  // Always flying forward: turning draws an arc and a loop leaves a smoke ring.
-  p.vx = Math.cos(p.angle) * SPEED
-  p.vy = Math.sin(p.angle) * SPEED
-  p.x += p.vx * dt
-  p.y += p.vy * dt
-  // Wrap left/right; the top edge bounces the plane back down; the ground crashes it (Game).
-  p.x = wrapX(p.x)
+  p.x = wrapX(p.x + Math.cos(p.angle) * SPEED * dt)
+  p.y += Math.sin(p.angle) * SPEED * dt
   if (p.y < PLAY.y0) {
     p.y = PLAY.y0
-    if (p.vy < 0) {
-      p.angle = normAngle(-p.angle)
-      p.vx = Math.cos(p.angle) * SPEED
-      p.vy = Math.sin(p.angle) * SPEED
-    }
+    if (Math.sin(p.angle) < 0) p.angle = normAngle(-p.angle)
   }
 }
 
-export function clonePlane(p: PlaneView): PlaneView {
-  return {
-    x: p.x,
-    y: p.y,
-    vx: p.vx,
-    vy: p.vy,
-    angle: p.angle,
-    hp: p.hp,
-    alive: p.alive,
-    active: p.active,
-    respawn: p.respawn,
-    invuln: p.invuln,
-    fire: p.fire,
+/** Move a bullet; false once it is spent (too old, or past the top or the ground). */
+export function stepBullet(b: BulletView, dt: number): boolean {
+  b.x = wrapX(b.x + Math.cos(b.angle) * BULLET_SPEED * dt)
+  b.y += Math.sin(b.angle) * BULLET_SPEED * dt
+  b.life -= dt
+  return b.life > 0 && b.y >= PLAY.y0 - 4 && b.y < GROUND_Y - 1
+}
+
+/** Fall, open the chute, sway down, land; false once the landed pilot has left. */
+export function stepPilot(p: PilotView, dt: number): boolean {
+  p.age += dt
+  if (p.landed) return p.age <= 1.1
+  if (p.chute) {
+    p.vy += (26 - p.vy) * Math.min(1, 6 * dt)
+    p.vx = Math.sin(p.age * 3 + p.id) * 14
+  } else {
+    p.vy += (p.popped ? 240 : 170) * dt
+    if (!p.popped && p.age >= 0.3) {
+      p.chute = true
+      p.vx *= 0.25
+      p.vy = Math.min(p.vy, 18)
+    }
   }
+  p.x = wrapX(p.x + p.vx * dt)
+  p.y += p.vy * dt
+  if (p.y >= GROUND_Y) {
+    p.y = GROUND_Y
+    p.vx = 0
+    p.vy = 0
+    p.chute = false
+    p.landed = true
+    p.age = 0
+  }
+  return true
+}
+
+/** Fly every living plane, fire held triggers, and move bullets and pilots by one step. */
+export function stepWorld(w: World, inputs: readonly Input[], dt: number, onShot: (side: Side, bullet: Omit<BulletView, 'id'>) => void) {
+  w.planes.forEach((p, i) => {
+    if (!p.active || !p.alive) return
+    const side = i as Side
+    const input = inputs[side]!
+    stepPlane(p, input, dt)
+    if (!input.f || p.fire > 1e-6 || p.y >= CRASH_Y) return
+    p.fire = FIRE_COOLDOWN
+    onShot(side, { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE })
+  })
+  w.bullets = w.bullets.filter((b) => stepBullet(b, dt))
+  w.pilots = w.pilots.filter((p) => stepPilot(p, dt))
+}
+
+/** Is this point inside the plane's fuselage? Works across the wrapping sides. */
+export function hitsPlane(x: number, y: number, p: PlaneView): boolean {
+  const dx = wrapDx(p.x, x)
+  const dy = y - p.y
+  const ux = Math.cos(p.angle)
+  const uy = Math.sin(p.angle)
+  const along = Math.max(-HULL_HALF, Math.min(HULL_HALF, dx * ux + dy * uy))
+  return Math.hypot(dx - ux * along, dy - uy * along) <= HULL_R
+}
+
+export function hitsPilot(x: number, y: number, p: PilotView): boolean {
+  return p.chute && Math.hypot(wrapDx(p.x, x), y - (p.y - 12)) <= PILOT_R + 2
 }

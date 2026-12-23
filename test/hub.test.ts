@@ -1,96 +1,125 @@
-import { describe, expect, test } from 'bun:test'
+import { afterEach, describe, expect, test } from 'bun:test'
 import { Hub, type Sock } from '../server/hub'
-import type { ServerMsg, Snapshot } from '../shared/protocol'
+import type { ClientMsg, ServerMsg } from '../shared/protocol'
 
-function fakeSock() {
-  const sent: string[] = []
-  let closed = false
-  const sock: Sock = {
-    send: (d) => sent.push(d),
-    close: () => {
-      closed = true
-    },
+let hub: Hub
+let now = 0
+afterEach(() => hub.dispose())
+
+function room() {
+  now = 0
+  hub = new Hub(undefined, {}, () => now)
+}
+
+function phone(id: string) {
+  const got: ServerMsg[] = []
+  const p = {
+    got,
+    closed: false,
+    say: (m: ClientMsg) => hub.message(sock, JSON.stringify(m)),
+    side: () => got.findLast((m) => m.t === 'you')?.side,
+    bye: () => got.findLast((m) => m.t === 'bye')?.why,
+    hangUp: () => hub.close(sock),
   }
-  return { sock, sent, isClosed: () => closed }
+  const sock: Sock = {
+    send: (d) => got.push(JSON.parse(d)),
+    sendFast: (d) => got.push(JSON.parse(d)),
+    close: () => (p.closed = true),
+  }
+  p.say({ t: 'join', id })
+  return p
 }
 
-function msgs(sent: string[]): ServerMsg[] {
-  return sent.map((s) => JSON.parse(s) as ServerMsg)
+function wait(ms: number, talking: ReturnType<typeof phone>[] = []) {
+  for (let t = 0; t < ms; t += 20) {
+    now += 20
+    for (const p of talking) p.say({ t: 'ping' })
+    hub.advance()
+  }
 }
 
-function lastState(sent: string[]): Snapshot | undefined {
-  const states = msgs(sent).filter((m): m is { t: 'state'; s: Snapshot } => m.t === 'state')
-  return states[states.length - 1]?.s
-}
-
-describe('hub', () => {
-  test('assigns guest sides 1-3, rejects a 4th guest, and lets a phone reconnect to its old side', () => {
-    const hub = new Hub()
-    try {
-      const host = fakeSock()
-      hub.addHost(host.sock)
-      expect(lastState(host.sent)?.phase).toBe('wait')
-
-      const g1 = fakeSock()
-      hub.message(g1.sock, JSON.stringify({ t: 'join', id: 'd-aaaaaa' }))
-      expect(msgs(g1.sent).find((m) => m.t === 'you')).toEqual({ t: 'you', side: 1 })
-      expect(lastState(host.sent)?.connected).toEqual([true, true, false, false])
-
-      const g2 = fakeSock()
-      hub.message(g2.sock, JSON.stringify({ t: 'join', id: 'd-bbbbbb' }))
-      expect(msgs(g2.sent).find((m) => m.t === 'you')).toEqual({ t: 'you', side: 2 })
-      const g3 = fakeSock()
-      hub.message(g3.sock, JSON.stringify({ t: 'join', id: 'd-cccccc' }))
-      expect(msgs(g3.sent).find((m) => m.t === 'you')).toEqual({ t: 'you', side: 3 })
-      expect(lastState(host.sent)?.connected).toEqual([true, true, true, true])
-
-      const g4 = fakeSock()
-      hub.message(g4.sock, JSON.stringify({ t: 'join', id: 'd-dddddd' }))
-      expect(msgs(g4.sent).some((m) => m.t === 'err' && m.msg === 'ROOM FULL')).toBe(true)
-      expect(g4.isClosed()).toBe(true)
-
-      // Same phone reconnects: takes its old side and the old socket is closed.
-      const g1b = fakeSock()
-      hub.message(g1b.sock, JSON.stringify({ t: 'join', id: 'd-aaaaaa' }))
-      expect(msgs(g1b.sent).find((m) => m.t === 'you')).toEqual({ t: 'you', side: 1 })
-      expect(g1.isClosed()).toBe(true)
-      expect(lastState(host.sent)?.connected).toEqual([true, true, true, true])
-
-      // Only the host can start a match.
-      hub.message(g2.sock, JSON.stringify({ t: 'start' }))
-      expect(lastState(host.sent)?.phase).toBe('wait')
-      hub.message(host.sock, JSON.stringify({ t: 'start' }))
-      expect(lastState(host.sent)?.phase).toBe('count')
-      expect(lastState(host.sent)?.active).toEqual([true, true, true, true])
-    } finally {
-      hub.dispose()
-    }
+describe('seats', () => {
+  test('three guests fit; the next one hears the room is full', () => {
+    room()
+    expect(['d-aaaaaa', 'd-bbbbbb', 'd-cccccc'].map((id) => phone(id).side())).toEqual([1, 2, 3])
+    const late = phone('d-dddddd')
+    expect(late.side()).toBeUndefined()
+    expect(late.bye()).toBe('full')
   })
 
-  test('a guest drop frees the seat and marks them disconnected; a new phone can take it', () => {
-    const hub = new Hub()
-    try {
-      const host = fakeSock()
-      hub.addHost(host.sock)
-      const g1 = fakeSock()
-      hub.message(g1.sock, JSON.stringify({ t: 'join', id: 'd-aaaaaa' }))
-      const g2 = fakeSock()
-      hub.message(g2.sock, JSON.stringify({ t: 'join', id: 'd-bbbbbb' }))
-      hub.message(host.sock, JSON.stringify({ t: 'start' }))
-      expect(lastState(host.sent)?.phase).toBe('count')
+  test('a phone that dropped gets its own seat back, not a newcomer', () => {
+    room()
+    const a = phone('d-aaaaaa')
+    a.hangUp()
+    expect(hub.game.connected[1]).toBe(false)
+    expect(phone('d-bbbbbb').side()).toBe(2)
+    expect(phone('d-aaaaaa').side()).toBe(1)
+  })
 
-      hub.close(g2.sock)
-      expect(lastState(host.sent)?.connected[2]).toBe(false)
-      expect(lastState(host.sent)?.planes[2]?.active).toBe(false)
+  test('an abandoned seat is given away only when nothing else is free', () => {
+    room()
+    const a = phone('d-aaaaaa')
+    phone('d-bbbbbb')
+    phone('d-cccccc')
+    a.hangUp()
+    expect(phone('d-dddddd').side()).toBe(1)
+    expect(phone('d-aaaaaa').bye()).toBe('full')
+  })
 
-      const g2b = fakeSock()
-      hub.message(g2b.sock, JSON.stringify({ t: 'join', id: 'd-eeeeee' }))
-      expect(msgs(g2b.sent).find((m) => m.t === 'you')).toEqual({ t: 'you', side: 2 })
-      expect(lastState(host.sent)?.connected[2]).toBe(true)
-      // joined mid-match: spectator until next round
-      expect(lastState(host.sent)?.planes[2]?.active).toBe(false)
-    } finally {
-      hub.dispose()
+  test('opening the game in a second tab retires the first instead of fighting over the seat', () => {
+    room()
+    const a = phone('d-aaaaaa')
+    const b = phone('d-aaaaaa')
+    expect(b.side()).toBe(1)
+    expect(a.bye()).toBe('moved')
+    a.hangUp()
+    expect(hub.game.connected[1]).toBe(true)
+  })
+
+  test('leaving on purpose frees the seat', () => {
+    room()
+    phone('d-aaaaaa').say({ t: 'bye' })
+    expect(phone('d-bbbbbb').side()).toBe(1)
+  })
+})
+
+describe('time', () => {
+  test('30 snapshots a second, however uneven the timer', () => {
+    room()
+    const a = phone('d-aaaaaa')
+    for (let i = 0; i < 100; i++) {
+      now += i % 2 ? 3 : 17
+      hub.advance()
     }
+    const n = a.got.filter((m) => m.t === 'state').length
+    expect(n).toBeGreaterThanOrEqual(29)
+    expect(n).toBeLessThanOrEqual(31)
+  })
+
+  test('a silent guest is dropped, a pinging one is not', () => {
+    room()
+    phone('d-aaaaaa')
+    const b = phone('d-bbbbbb')
+    wait(3000, [b])
+    expect(hub.game.connected).toEqual([true, false, true, false])
+  })
+
+  test('waking up after a sleep does not throw everyone out', () => {
+    room()
+    phone('d-aaaaaa')
+    now += 60_000
+    hub.advance()
+    expect(hub.game.connected[1]).toBe(true)
+    expect(hub.game.tick).toBe(0)
+  })
+
+  test('guests hear at once that the host went away, and that it left', () => {
+    room()
+    const a = phone('d-aaaaaa')
+    hub.setAway(true)
+    const s = a.got.findLast((m) => m.t === 'state')!.s
+    expect(s[2] & 2).toBe(2)
+    hub.dispose()
+    expect(a.bye()).toBe('closed')
   })
 })

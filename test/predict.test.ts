@@ -1,0 +1,154 @@
+// A guest and a host joined by a simulated bad network, compared tick by tick.
+import { describe, expect, test } from 'bun:test'
+import { Predictor } from '../client/predict'
+import { Game } from '../server/game'
+import { headingOf, wrapDx } from '../shared/physics'
+import { NO_INPUT, SIDES, packSnapshot, unpackSnapshot, type ClientMsg, type Input, type PackedSnapshot, type Snapshot } from '../shared/protocol'
+
+function rng(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 2 ** 32
+  }
+}
+
+interface Link {
+  /** One-way delay in ticks, plus up to `jitter` more. */
+  delay: number
+  jitter: number
+  loss: number
+}
+
+/** Play `ticks` of a duel; `fly` gives each side's stick. Returns what the guest saw next to the truth. */
+function duel(link: Link, ticks: number, fly: (side: 0 | 1, t: number) => Input) {
+  const rand = rng(7)
+  let t = 0
+  const hostShots: number[] = []
+  const game = new Game((e) => e.t === 'shoot' && e.side === 1 && hostShots.push(t), { countTime: 0.1, scoreToWin: 999 })
+  game.connect(1, false)
+  game.handle(0, { t: 'start' })
+  const shots: number[] = []
+  const guest = new Predictor(1, () => shots.push(t))
+  const wire: { at: number; run: () => void }[] = []
+  const send = (run: () => void) => {
+    if (rand() >= link.loss) wire.push({ at: t + link.delay + Math.floor(rand() * (link.jitter + 1)), run })
+  }
+  const truth = new Map<number, { x: number; y: number }[]>()
+  let ownError = 0
+  let worstOwn = 0
+  let jump = 0
+  let lastX = 0
+  let lastY = 0
+  let n = 0
+  const seen: { n: number; x: number; y: number }[] = []
+  for (t = 0; t < ticks; t++) {
+    for (const m of wire.filter((w) => w.at <= t)) m.run()
+    wire.splice(0, wire.length, ...wire.filter((w) => w.at > t))
+
+    game.step(fly(0, t))
+    truth.set(game.snapshot().acks[1]!, game.planes.map((p) => ({ x: p.x, y: p.y })))
+    if (game.tick % 2 === 0) {
+      const raw = JSON.stringify(packSnapshot(game.snapshot()))
+      send(() => guest.receive(unpackSnapshot(JSON.parse(raw) as PackedSnapshot)))
+    }
+    const msg = guest.tick(fly(1, t)) as Extract<ClientMsg, { t: 'input' }> | null
+    if (guest.snap) n++
+    if (msg) send(() => game.handle(1, msg))
+    const v = guest.view(0)
+    if (v && guest.snap!.phase === 'play') {
+      const p = v.planes[1]!
+      seen.push({ n, x: p.x, y: p.y })
+      if (seen.length > 1) jump = Math.max(jump, Math.hypot(wrapDx(lastX, p.x), p.y - lastY))
+      lastX = p.x
+      lastY = p.y
+    }
+  }
+  for (const s of seen.slice(30)) {
+    const real = truth.get(s.n)
+    if (!real) continue
+    const e = Math.hypot(wrapDx(real[1]!.x, s.x), real[1]!.y - s.y)
+    ownError += e
+    worstOwn = Math.max(worstOwn, e)
+  }
+  return { mean: ownError / seen.length, worst: worstOwn, jump, shots, hostShots, seen: seen.length }
+}
+
+/** Weave about without ever diving into the ground. */
+const weave = (side: 0 | 1, t: number): Input => {
+  const phase = Math.floor((t + side * 17) / 23) % 4
+  return { a: [headingOf(1, -0.4), headingOf(1, 0.2), headingOf(-1, -0.5), headingOf(-1, 0.1)][phase]!, f: 0 }
+}
+
+describe('guest prediction', () => {
+  test('on a perfect link the guest sees exactly what the host will play', () => {
+    const r = duel({ delay: 3, jitter: 0, loss: 0 }, 600, weave)
+    expect(r.seen).toBeGreaterThan(500)
+    expect(r.worst).toBeLessThan(0.5)
+  })
+
+  test('on bad Wi-Fi (100 ms round trip, jitter, 5% loss) our plane stays true and never jumps', () => {
+    const r = duel({ delay: 3, jitter: 3, loss: 0.05 }, 1800, weave)
+    expect(r.mean).toBeLessThan(1.5)
+    expect(r.worst).toBeLessThan(8)
+    // 1.4 px is one tick of normal flight
+    expect(r.jump).toBeLessThan(4)
+  })
+
+  test('pulling the trigger answers on the same tick, once per real shot', () => {
+    const r = duel({ delay: 6, jitter: 0, loss: 0 }, 300, (side, t) => ({ ...weave(side, t), f: side === 1 && t >= 100 && t < 160 ? 1 : 0 }))
+    expect(r.shots[0]).toBe(100)
+    expect(r.shots.length).toBe(r.hostShots.length)
+  })
+})
+
+describe('when the host goes quiet', () => {
+  const playing = () => {
+    const game = new Game(() => {}, { countTime: 0.01 })
+    game.connect(1, false)
+    game.handle(0, { t: 'start' })
+    game.step(NO_INPUT)
+    game.step(NO_INPUT)
+    expect(game.phase).toBe('play')
+    return game
+  }
+  test('the guest freezes instead of flying off on its own', () => {
+    const p = new Predictor(1)
+    p.receive(unpackSnapshot(packSnapshot(playing().snapshot())))
+    for (let i = 0; i < 60; i++) p.tick(NO_INPUT)
+    const x = p.view(0)!.planes[1]!.x
+    for (let i = 0; i < 60; i++) expect(p.tick(NO_INPUT)).toBeNull()
+    expect(p.view(0.01)!.planes[1]!.x).toBe(x)
+  })
+
+  test('packets that arrive out of order are ignored', () => {
+    const game = playing()
+    const p = new Predictor(1)
+    const early = unpackSnapshot(packSnapshot(game.snapshot()))
+    for (let i = 0; i < 10; i++) game.step(NO_INPUT)
+    p.receive(unpackSnapshot(packSnapshot(game.snapshot())))
+    p.receive(early)
+    expect(p.snap!.tick).toBe(game.tick)
+  })
+})
+
+test('a snapshot survives the wire and a busy one still fits in a network packet', () => {
+  const game = new Game(() => {})
+  for (const s of [1, 2, 3] as const) game.connect(s, false)
+  game.handle(0, { t: 'start' })
+  const s: Snapshot = {
+    ...game.snapshot(),
+    tick: 36_000,
+    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
+    phase: 'play',
+    away: true,
+    winner: 2,
+    ready: [false, true, false, true],
+    inputs: SIDES.map((i) => ({ a: 200 + i, f: 1 })),
+    acks: [0, 36_000, 36_001, 36_002],
+    bullets: Array.from({ length: 16 }, (_, i) => ({ id: 400 + i, x: 123.45, y: 98.76, angle: -1.2345, side: (i % 4) as 0, life: 1.23 })),
+    pilots: [{ id: 5, side: 3, x: 1.5, y: 2.5, vx: -3.25, vy: 4, chute: true, popped: false, landed: false, age: 0.5 }],
+  }
+  const raw = JSON.stringify({ t: 'state', s: packSnapshot(s) })
+  expect(unpackSnapshot(JSON.parse(raw).s)).toEqual(s)
+  expect(raw.length).toBeLessThan(1150)
+})

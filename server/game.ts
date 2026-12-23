@@ -1,458 +1,335 @@
-// Authoritative free-for-all dogfight simulation. Runs in the host phone's browser; guests send inputs.
+// Authoritative free-for-all dogfight. Runs in the host phone's browser; guests send inputs.
 import {
+  DT,
   GROUND_Y,
+  HEADINGS,
   NO_INPUT,
-  PLAY,
-  type BulletView,
+  SCORE_TO_WIN,
+  SIDES,
+
   type ClientMsg,
   type Input,
   type Phase,
-  type PilotView,
   type PlaneView,
   type ServerEvent,
-  type ServerMsg,
   type Side,
   type Snapshot,
+  type World,
 } from '../shared/protocol'
-import {
-  BULLET_LIFE,
-  CRASH_Y,
-  HIT_R,
-  clonePlane,
-  hitDist,
-  makePlane,
-  respawnPlane,
-  stepPlane,
-  wrapX,
-} from '../shared/physics'
+import { CRASH_Y, SPAWNS, SPEED, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
 
-export interface GameOptions {
-  countTime: number
-  respawnTime: number
-  invulnTime: number
-  fireCooldown: number
-  bulletSpeed: number
-  scoreToWin: number
-  inputTimeout: number
-}
-
-export const DEFAULTS: GameOptions = {
-  countTime: 2.0,
+export const DEFAULTS = {
+  countTime: 2,
+  /** Shorter "get ready" after a frozen match comes back. */
+  resumeTime: 1.5,
   respawnTime: 1.5,
   invulnTime: 1.2,
-  fireCooldown: 0.2,
-  bulletSpeed: 230,
-  scoreToWin: 5,
-  inputTimeout: 0.45,
+  scoreToWin: SCORE_TO_WIN,
 }
+export type GameOptions = typeof DEFAULTS
 
-const SIDES: Side[] = [0, 1, 2, 3]
+/** A phone silent for this many ticks lets go of the stick and trigger. */
+const STALE_TICKS = 27
+/** Never sit on more than this much unplayed input: it would all be lag. */
+const MAX_QUEUE = 15
 
-type Send = (to: Side, msg: ServerMsg) => void
+/**
+ * One guest's inputs, played back one per tick. Packets arrive in clumps, so a dry tick repeats the
+ * last input and leaves the late one to be played next; that builds just enough buffer to ride out
+ * the jitter. If the buffer then never runs low for a second, one input is skipped to shrink it.
+ */
+class InputQueue {
+  private queue: { n: number; input: Input }[] = []
+  private newest = 0
+  private dry = 0
+  private low = Infinity
+  private age = 0
+  held: Input = NO_INPUT
+  ack = 0
 
-function cleanInput(i: Partial<Input> | undefined): Input {
-  return { l: i?.l ? 1 : 0, r: i?.r ? 1 : 0, u: i?.u ? 1 : 0, d: i?.d ? 1 : 0, f: i?.f ? 1 : 0 }
-}
+  push(n: number, q: [number, number][]) {
+    q.forEach(([a, f], i) => {
+      const at = n - q.length + 1 + i
+      if (at <= this.newest) return
+      this.newest = at
+      this.queue.push({ n: at, input: cleanInput(a, f) })
+    })
+    if (this.queue.length > MAX_QUEUE) this.queue.splice(0, this.queue.length - MAX_QUEUE)
+  }
 
-function round(n: number, digits = 2) {
-  const m = 10 ** digits
-  return Math.round(n * m) / m
-}
+  next(): Input {
+    if (!this.queue.length) {
+      if (++this.dry > STALE_TICKS) this.held = NO_INPUT
+      this.low = 0
+    } else {
+      this.dry = 0
+      this.take()
+      this.low = Math.min(this.low, this.queue.length)
+    }
+    if (++this.age >= 60) {
+      if (this.low > 1 && this.queue.length) this.take()
+      this.age = 0
+      this.low = Infinity
+    }
+    return this.held
+  }
 
-function view(p: PlaneView): PlaneView {
-  return {
-    x: round(p.x),
-    y: round(p.y),
-    vx: round(p.vx),
-    vy: round(p.vy),
-    angle: round(p.angle, 3),
-    hp: p.hp,
-    alive: p.alive,
-    active: p.active,
-    respawn: round(p.respawn, 3),
-    invuln: round(p.invuln, 3),
-    fire: round(p.fire, 3),
+  private take() {
+    const { n, input } = this.queue.shift()!
+    this.held = input
+    this.ack = n
   }
 }
 
-function pilotView(p: PilotView): PilotView {
-  return {
-    id: p.id,
-    side: p.side,
-    x: round(p.x),
-    y: round(p.y),
-    vx: round(p.vx),
-    vy: round(p.vy),
-    chute: p.chute,
-    popped: p.popped,
-    landed: p.landed,
-    age: round(p.age, 3),
-  }
+function cleanInput(a: unknown, f: unknown): Input {
+  return { a: Number.isInteger(a) && (a as number) >= 0 && (a as number) < HEADINGS ? (a as number) : -1, f: f ? 1 : 0 }
 }
 
-export class Game {
+const none = () => SIDES.map(() => false)
+
+export class Game implements World {
   readonly opts: GameOptions
   phase: Phase = 'wait'
+  tick = 0
   count = 0
-  planes: PlaneView[] = SIDES.map((side) => {
-    const p = makePlane(side)
-    p.active = false
-    p.alive = false
-    p.hp = 0
-    return p
-  })
-  bullets: BulletView[] = []
-  pilots: PilotView[] = []
-  scores: number[] = [0, 0, 0, 0]
+  planes = SIDES.map((side) => makePlane(side, false))
+  bullets: World['bullets'] = []
+  pilots: World['pilots'] = []
+  scores = [0, 0, 0, 0]
   winner: Side | null = null
-  ready: boolean[] = [false, false, false, false]
-  connected: boolean[] = [true, false, false, false]
-  private inputs: Input[] = SIDES.map(() => ({ ...NO_INPUT }))
-  private inputAt: number[] = SIDES.map(() => -Infinity)
-  private clock = 0
-  private nextBulletId = 1
-  private nextPilotId = 1
-  private send: Send
+  ready = none()
+  connected = [true, false, false, false]
+  /** The host phone is asleep or in another app: everything freezes until it is back. */
+  away = false
+  /** Who belongs to this match, even while disconnected: they get their score back on return. */
+  private roster = none()
+  private wasPaused = false
+  private queues = SIDES.map(() => new InputQueue())
+  private inputs: Input[] = SIDES.map(() => NO_INPUT)
+  private nextId = 1
 
-  constructor(send: Send, opts: Partial<GameOptions> = {}) {
-    this.send = send
+  constructor(
+    private emit: (e: ServerEvent) => void,
+    opts: Partial<GameOptions> = {},
+  ) {
     this.opts = { ...DEFAULTS, ...opts }
   }
 
   // ---- lobby / lifecycle ----
 
-  connectedSides(): Side[] {
-    return SIDES.filter((s) => this.connected[s])
+  private get inMatch() {
+    return this.phase === 'count' || this.phase === 'play'
   }
 
-  activeSides(): Side[] {
-    return SIDES.filter((s) => this.planes[s]!.active)
+  /** Pilots flying in this match whose phones are here. */
+  private present() {
+    return SIDES.filter((s) => this.planes[s]!.active && this.connected[s])
   }
 
-  setConnected(side: Side, on: boolean) {
-    if (this.connected[side] === on) return
-    this.connected[side] = on
-    if (!on) {
-      this.inputs[side] = { ...NO_INPUT }
-      this.inputAt[side] = -Infinity
-      this.ready[side] = false
-      if (this.phase === 'play' && this.planes[side]!.active) {
-        const remaining = SIDES.filter((s) => this.planes[s]!.active && this.connected[s]).length
-        if (remaining >= 2) {
-          // Enough pilots left: drop this one from the match and keep the dogfight going.
-          this.deactivate(side)
-        }
-        // Otherwise keep their plane frozen in the air: play pauses until someone is back.
-      } else if (this.phase === 'count' && this.planes[side]!.active) {
-        const remaining = SIDES.filter((s) => this.planes[s]!.active && this.connected[s]).length
-        if (remaining >= 2) this.deactivate(side)
-      }
-    }
-    // A phone joining mid-match waits on the sideline until the next round.
-    this.broadcast()
+  /** A match freezes instead of leaving anyone a sitting duck. */
+  get paused() {
+    return this.inMatch && (this.away || this.present().length < 2)
   }
 
-  private deactivate(side: Side) {
+  /** `same` = this phone held the seat before, so it may fly on in the running match. */
+  connect(side: Side, same: boolean) {
+    this.queues[side] = new InputQueue()
+    this.connected[side] = true
+    if (!this.inMatch) return
     const p = this.planes[side]!
-    if (p.active && p.alive && this.phase === 'play') this.emit({ t: 'boom', side, x: round(p.x), y: round(p.y) })
-    p.active = false
-    p.alive = false
-    p.hp = 0
-    p.vx = 0
-    p.vy = 0
+    if (!same) {
+      this.roster[side] = false
+      this.planes[side] = makePlane(side, false)
+    } else if (this.roster[side] && !p.active) {
+      Object.assign(p, makePlane(side, true), { alive: false, hp: 0, respawn: this.opts.respawnTime })
+    }
   }
 
-  startMatch() {
-    const players = this.connectedSides()
-    if (players.length < 2) return
+  disconnect(side: Side) {
+    if (!this.connected[side]) return
+    this.connected[side] = false
+    this.ready[side] = false
+    // With enough pilots left the dogfight goes on without them. Otherwise their plane stays
+    // frozen in the air and the match waits for someone to come back.
+    if (this.inMatch && this.planes[side]!.active && this.present().length >= 2) this.retire(side)
+  }
+
+  private retire(side: Side) {
+    const p = this.planes[side]!
+    if (p.alive && this.phase === 'play') this.emit({ t: 'boom', side, by: null, x: p.x, y: p.y, points: 0 })
+    this.planes[side] = makePlane(side, false)
+  }
+
+  private startMatch() {
     this.scores = [0, 0, 0, 0]
     this.winner = null
-    this.ready = [false, false, false, false]
+    this.ready = none()
     this.bullets = []
     this.pilots = []
-    this.nextBulletId = 1
-    this.nextPilotId = 1
-    this.planes = SIDES.map((side) => {
-      const p = makePlane(side)
-      p.active = this.connected[side]!
-      if (!p.active) {
-        p.alive = false
-        p.hp = 0
-      }
-      return p
-    })
+    this.wasPaused = false
+    this.roster = [...this.connected]
+    this.planes = SIDES.map((side) => makePlane(side, this.connected[side]!))
     this.phase = 'count'
     this.count = this.opts.countTime
-    this.broadcast()
   }
 
   handle(side: Side, msg: ClientMsg) {
     if (msg.t === 'input') {
-      this.inputs[side] = cleanInput(msg.input)
-      this.inputAt[side] = this.clock
+      if (!Array.isArray(msg.q) || !Number.isInteger(msg.n)) return
+      this.queues[side]!.push(msg.n, msg.q)
       return
     }
-    if (msg.t === 'start') {
-      if (side !== 0) return
-      if ((this.phase === 'wait' || this.phase === 'over') && this.connectedSides().length >= 2) this.startMatch()
-      return
-    }
-    if (msg.t === 'ready' && this.phase === 'over') {
-      this.ready[side] = !!msg.on
-      this.broadcast()
+    if (msg.t === 'ready' && this.phase === 'over') this.ready[side] = true
+    // The host can start over from the lobby, a finished match, or one nobody is coming back to.
+    if (side !== 0 || (this.inMatch && !this.paused)) return
+    if (msg.t === 'start' && this.connected.filter(Boolean).length >= 2) this.startMatch()
+    if (msg.t === 'lobby') {
+      this.phase = 'wait'
+      this.wasPaused = false
+      this.winner = null
+      this.ready = none()
+      this.bullets = []
+      this.pilots = []
+      this.planes = SIDES.map((s) => makePlane(s, false))
     }
   }
 
   // ---- simulation ----
 
-  step(dt: number) {
-    if (!(dt > 0)) return
-    dt = Math.min(dt, 0.05)
-    this.clock += dt
-
-    for (const side of SIDES) {
-      if (this.clock - (this.inputAt[side] ?? 0) > this.opts.inputTimeout) this.inputs[side] = { ...NO_INPUT }
+  /** Advance the match by exactly one tick. `held` is the host's own stick: no network, no queue. */
+  step(held: Input) {
+    this.tick++
+    this.inputs = SIDES.map((s) => (s === 0 ? held : this.queues[s]!.next()))
+    if (this.paused) {
+      this.wasPaused = true
+      return
+    }
+    if (this.wasPaused) {
+      // Back from a freeze: give everyone a moment to find their plane, and drop whoever is still gone.
+      this.wasPaused = false
+      for (const s of SIDES) if (this.planes[s]!.active && !this.connected[s]) this.retire(s)
+      this.phase = 'count'
+      this.count = Math.max(this.count, this.opts.resumeTime)
     }
 
     if (this.phase === 'count') {
-      this.count = Math.max(0, this.count - dt)
-      if (this.count <= 0) {
-        this.count = 0
+      this.count = Math.max(0, this.count - DT)
+      if (this.count === 0) {
         this.phase = 'play'
         this.emit({ t: 'go' })
       }
-      return
+    } else if (this.phase === 'over') {
+      // The planes freeze behind the result; pilots still drift down.
+      this.pilots = this.pilots.filter((p) => stepPilot(p, DT))
+    } else if (this.phase === 'play') {
+      this.play()
     }
-
-    if (this.phase === 'over') {
-      // Freeze the planes behind the result panel; pilots still drift down.
-      this.updatePilots(dt)
-      return
-    }
-
-    if (this.phase !== 'play') return
-    // Fewer than two pilots connected pauses the whole duel instead of leaving sitting ducks.
-    const present = SIDES.filter((s) => this.planes[s]!.active && this.connected[s]).length
-    if (present < 2) return
-
-    // Planes + respawns
-    for (const side of SIDES) {
-      const p = this.planes[side]!
-      if (!p.active) continue
-      if (p.alive) {
-        stepPlane(p, this.inputs[side]!, dt)
-        if (p.y >= CRASH_Y) this.crash(side, p)
-      } else {
-        p.respawn -= dt
-        if (p.respawn <= 0) {
-          respawnPlane(p, side, this.opts.invulnTime)
-          this.emit({ t: 'spawn', side })
-        }
-      }
-    }
-
-    // Firing
-    for (const side of SIDES) {
-      const p = this.planes[side]!
-      if (!p.active || !p.alive || !this.inputs[side]!.f || p.fire > 0) continue
-      p.fire = this.opts.fireCooldown
-      const ang = p.angle
-      const bx = wrapX(p.x + Math.cos(ang) * 15)
-      const by = p.y + Math.sin(ang) * 15
-      this.bullets.push({
-        id: this.nextBulletId++,
-        x: bx,
-        y: by,
-        vx: Math.cos(ang) * this.opts.bulletSpeed,
-        vy: Math.sin(ang) * this.opts.bulletSpeed,
-        side,
-        life: BULLET_LIFE,
-      })
-      this.emit({ t: 'shoot', side, x: round(bx), y: round(by), angle: round(ang, 3) })
-    }
-
-    // Bullets wrap left/right but stop at the top and the ground
-    const kept: BulletView[] = []
-    for (const b of this.bullets) {
-      b.x = wrapX(b.x + b.vx * dt)
-      b.y += b.vy * dt
-      b.life -= dt
-      if (b.life <= 0 || b.y < PLAY.y0 - 4 || b.y >= GROUND_Y - 1) continue
-      kept.push(b)
-    }
-    this.bullets = kept
-
-    // Hits (shortest distance across the wrapping arena)
-    const alive: BulletView[] = []
-    let won = false
-    for (const b of this.bullets) {
-      let consumed = false
-      for (const side of SIDES) {
-        if (side === b.side) continue
-        const p = this.planes[side]!
-        if (!p.active || !p.alive) continue
-        if (hitDist(b.x, b.y, p.x, p.y) > HIT_R) continue
-        consumed = true
-        if (p.invuln > 0) break // absorbed by spawn shield, no damage
-        p.hp -= 1
-        this.emit({ t: 'hit', side: b.side, on: side, x: round(b.x), y: round(b.y), hp: Math.max(0, p.hp) })
-        if (p.hp <= 0) {
-          p.hp = 0
-          const px = p.x
-          const py = p.y
-          const pvx = p.vx
-          const pvy = p.vy
-          p.alive = false
-          p.respawn = this.opts.respawnTime
-          p.vx = 0
-          p.vy = 0
-          this.spawnPilot(side, px, py, pvx, pvy)
-          this.emit({ t: 'boom', side, x: round(px), y: round(py) })
-          this.scores[b.side] = (this.scores[b.side] ?? 0) + 1
-          if (this.scores[b.side]! >= this.opts.scoreToWin) {
-            this.phase = 'over'
-            this.winner = b.side
-            this.ready = [false, false, false, false]
-            this.bullets = []
-            this.emit({ t: 'win', side: b.side })
-            won = true
-          }
-        }
-        break
-      }
-      // Parachuting pilots are fair game: pop the chute for a bonus point.
-      if (!consumed) {
-        for (const pilot of this.pilots) {
-          if (pilot.side === b.side || !pilot.chute || pilot.landed) continue
-          if (hitDist(b.x, b.y, pilot.x, pilot.y) > 8) continue
-          pilot.chute = false
-          pilot.popped = true
-          consumed = true
-          this.emit({ t: 'pop', side: b.side, on: pilot.side, x: round(pilot.x), y: round(pilot.y) })
-          this.scores[b.side] = (this.scores[b.side] ?? 0) + 1
-          if (this.scores[b.side]! >= this.opts.scoreToWin) {
-            this.phase = 'over'
-            this.winner = b.side
-            this.ready = [false, false, false, false]
-            this.bullets = []
-            this.emit({ t: 'win', side: b.side })
-            won = true
-          }
-          break
-        }
-      }
-      if (!consumed) alive.push(b)
-      if (won) break
-    }
-    if (!won) this.bullets = alive
-
-    this.updatePilots(dt)
   }
 
-  /** Flying into the ground: big explosion, bail out, and lose a point (never below zero). */
-  private crash(side: Side, p: PlaneView) {
-    const px = p.x
-    const py = CRASH_Y
-    const pvx = p.vx
-    const pvy = p.vy
-    p.y = CRASH_Y
+  private play() {
+    for (const side of SIDES) {
+      const p = this.planes[side]!
+      if (!p.active || p.alive) continue
+      p.respawn -= DT
+      if (p.respawn > 0) continue
+      this.planes[side] = { ...makePlane(side, true), invuln: this.opts.invulnTime }
+      this.emit({ t: 'spawn', side, x: SPAWNS[side].x, y: SPAWNS[side].y })
+    }
+
+    stepWorld(this, this.inputs, DT, (side, b) => {
+      this.bullets.push({ ...b, id: this.nextId++ })
+      this.emit({ t: 'shoot', side, x: b.x, y: b.y, angle: b.angle })
+    })
+
+    for (const side of SIDES) {
+      const p = this.planes[side]!
+      if (!p.alive || p.y < CRASH_Y) continue
+      p.y = CRASH_Y
+      const lost = Math.min(1, this.scores[side]!)
+      this.scores[side]! -= lost
+      this.down(side, p, null, -lost)
+    }
+
+    this.bullets = this.bullets.filter((b) => this.phase !== 'play' || !this.strike(b))
+    if (this.phase !== 'play') this.bullets = []
+  }
+
+  /** Resolve one bullet against planes and parachutes; true when it hit something. */
+  private strike(b: World['bullets'][number]): boolean {
+    for (const side of SIDES) {
+      const p = this.planes[side]!
+      if (side === b.side || !p.alive || !hitsPlane(b.x, b.y, p)) continue
+      if (p.invuln > 0) return true // the spawn shield soaks it up
+      p.hp--
+      this.emit({ t: 'hit', side: b.side, on: side, x: b.x, y: b.y, hp: p.hp })
+      if (p.hp <= 0) {
+        this.down(side, p, b.side, 1)
+        this.score(b.side)
+      }
+      return true
+    }
+    // Parachuting pilots are fair game: pop the chute for a bonus point.
+    const pilot = this.pilots.find((p) => p.side !== b.side && hitsPilot(b.x, b.y, p))
+    if (!pilot) return false
+    pilot.chute = false
+    pilot.popped = true
+    this.emit({ t: 'pop', side: b.side, on: pilot.side, x: pilot.x, y: pilot.y - 12 })
+    this.score(b.side)
+    return true
+  }
+
+  private score(side: Side) {
+    this.scores[side]!++
+    if (this.scores[side]! < this.opts.scoreToWin) return
+    this.phase = 'over'
+    this.winner = side
+    this.ready = none()
+    this.emit({ t: 'win', side })
+  }
+
+  /** Explosion, and the pilot bails out. */
+  private down(side: Side, p: PlaneView, by: Side | null, points: number) {
     p.hp = 0
     p.alive = false
     p.respawn = this.opts.respawnTime
-    p.vx = 0
-    p.vy = 0
-    this.spawnPilot(side, px, py, pvx, pvy)
-    this.emit({ t: 'boom', side, x: round(px), y: round(py) })
-    this.scores[side] = Math.max(0, (this.scores[side] ?? 0) - 1)
-  }
-
-  private spawnPilot(side: Side, x: number, y: number, vx: number, vy: number) {
-    const low = y > GROUND_Y - 36
+    const low = p.y > GROUND_Y - 36
+    const vx = Math.cos(p.angle) * SPEED
+    const vy = Math.sin(p.angle) * SPEED
     this.pilots.push({
-      id: this.nextPilotId++,
+      id: this.nextId++,
       side,
-      x,
-      y,
-      vx: low ? vx * 0.2 : vx * 0.35,
+      x: p.x,
+      y: p.y,
+      vx: vx * (low ? 0.2 : 0.35),
       vy: low ? 12 : vy * 0.35 - 34,
       chute: low,
       popped: false,
       landed: false,
       age: 0,
     })
-  }
-
-  private updatePilots(dt: number) {
-    const next: PilotView[] = []
-    for (const p of this.pilots) {
-      p.age += dt
-      if (p.landed) {
-        if (p.age <= 1.1) next.push(p)
-        continue
-      }
-      if (p.chute) {
-        p.vy += (26 - p.vy) * Math.min(1, 6 * dt)
-        p.vx = Math.sin(p.age * 3 + p.id) * 14
-      } else {
-        p.vy += (p.popped ? 240 : 170) * dt
-        if (!p.popped && p.age >= 0.3) {
-          p.chute = true
-          p.vx *= 0.25
-          p.vy = Math.min(p.vy, 18)
-        }
-      }
-      p.x = wrapX(p.x + p.vx * dt)
-      p.y += p.vy * dt
-      if (p.y >= GROUND_Y) {
-        p.y = GROUND_Y
-        p.vx = 0
-        p.vy = 0
-        p.chute = false
-        p.landed = true
-        p.age = 0
-      }
-      next.push(p)
-    }
-    this.pilots = next
+    this.emit({ t: 'boom', side, by, x: p.x, y: p.y, points })
   }
 
   // ---- outbound ----
 
+  /** The current state. Shares live objects with the game: clone before changing anything. */
   snapshot(): Snapshot {
     return {
+      tick: this.tick,
       phase: this.phase,
-      count: round(this.count, 3),
-      planes: this.planes.map(view),
-      bullets: this.bullets.map((b) => ({
-        id: b.id,
-        x: round(b.x),
-        y: round(b.y),
-        vx: round(b.vx),
-        vy: round(b.vy),
-        side: b.side,
-        life: round(b.life, 2),
-      })),
-      pilots: this.pilots.map(pilotView),
-      scores: [...this.scores],
+      paused: this.paused,
+      away: this.away,
+      count: this.count,
+      planes: this.planes,
+      bullets: this.bullets,
+      pilots: this.pilots,
+      scores: this.scores,
       winner: this.winner,
-      ready: [...this.ready],
-      connected: [...this.connected],
-      active: this.planes.map((p) => p.active),
-    }
-  }
-
-  broadcast() {
-    const s = this.snapshot()
-    for (const side of SIDES) {
-      if (side === 0 || this.connected[side]) this.send(side, { t: 'state', s })
-    }
-  }
-
-  private emit(e: ServerEvent) {
-    for (const side of SIDES) {
-      if (side === 0 || this.connected[side]) this.send(side, { t: 'ev', e })
+      ready: this.ready,
+      connected: this.connected,
+      inputs: this.inputs,
+      acks: this.queues.map((q) => q.ack),
     }
   }
 }
 
-export { clonePlane }

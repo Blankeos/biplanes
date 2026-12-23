@@ -1,252 +1,83 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
-import { GROUND_Y, NO_INPUT, PLAY, WORLD, type Input, type ServerEvent, type ServerMsg, type Side, type Snapshot } from '../shared/protocol'
-import { CRASH_Y, HIT_R, SPAWNS, torusDist, wrapX } from '../shared/physics'
+import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, type Input, type ServerEvent, type Side } from '../shared/protocol'
+import { CRASH_Y, SPAWNS, headingOf, hitsPlane, makePlane, wrapDx, wrapX } from '../shared/physics'
 
-type Rig = { game: Game; states: Snapshot[]; events: ServerEvent[]; sent: { to: Side; msg: ServerMsg }[] }
+const UP = headingOf(0, -1)
+const RIGHT = headingOf(1, 0)
 
-function rig(opts: Partial<GameOptions> = {}): Rig {
-  const states: Snapshot[] = []
+/** A game where every pilot holds whatever `input` last set, as if their phones were on the same desk. */
+function rig(opts: Partial<GameOptions> = {}) {
   const events: ServerEvent[] = []
-  const sent: { to: Side; msg: ServerMsg }[] = []
-  const game = new Game((to, msg: ServerMsg) => {
-    sent.push({ to, msg })
-    if (to === 0 && msg.t === 'state') states.push(msg.s)
-    if (to === 0 && msg.t === 'ev') events.push(msg.e)
-  }, opts)
-  return { game, states, events, sent }
+  const game = new Game((e) => events.push(e), opts)
+  const held: Input[] = SIDES.map(() => NO_INPUT)
+  const n = [0, 0, 0, 0]
+  const step = () => {
+    for (const s of [1, 2, 3] as Side[]) if (game.connected[s]) game.handle(s, { t: 'input', n: ++n[s]!, q: [[held[s]!.a, held[s]!.f]] })
+    game.step(held[0]!)
+  }
+  return { game, events, held, step }
+}
+type Rig = ReturnType<typeof rig>
+
+function stepFor(r: Rig, seconds: number) {
+  for (let i = 0; i < Math.ceil(seconds / DT); i++) r.step()
 }
 
-function stepFor(game: Game, seconds: number, dt = 1 / 60) {
-  const n = Math.ceil(seconds / dt)
-  for (let i = 0; i < n; i++) game.step(dt)
-}
-
-function input(game: Game, side: Side, i: Partial<Input>) {
-  game.handle(side, { t: 'input', seq: 1, input: { ...NO_INPUT, ...i } })
+function input(r: Rig, side: Side, i: Partial<Input>) {
+  r.held[side] = { ...NO_INPUT, ...i }
 }
 
 function begin(r: Rig, players: Side[] = [0, 1]) {
-  for (const side of players) {
-    if (side !== 0) r.game.setConnected(side, true)
-  }
+  for (const side of players) if (side !== 0) r.game.connect(side, false)
   r.game.handle(0, { t: 'start' })
   expect(r.game.phase).toBe('count')
-  stepFor(r.game, r.game.opts.countTime + 0.05)
+  stepFor(r, r.game.opts.countTime + 0.05)
   expect(r.game.phase).toBe('play')
 }
 
-/** Park a plane at a spot with a heading and no velocity. */
-function place(game: Game, side: Side, x: number, y: number, angle = 0) {
-  const p = game.planes[side]!
-  p.x = x
-  p.y = y
-  p.angle = angle
-  p.vx = 0
-  p.vy = 0
-  p.invuln = 0
-  p.fire = 0
-  return p
+/** Put a plane somewhere, unshielded and ready to fire. */
+function place(r: Rig, side: Side, x: number, y: number, angle = 0) {
+  return Object.assign(r.game.planes[side]!, { x, y, angle, invuln: 0, fire: 0 })
 }
 
-describe('biplanes game', () => {
-  test('waits in lobby, needs 2 pilots to start, and only the host can start', () => {
+/** Side `a` shoots side `b` down from close by. */
+function shootDown(r: Rig, a: Side, b: Side) {
+  const p = place(r, b, 140, 100, 0)
+  p.hp = 1
+  place(r, a, 100, 100, 0)
+  input(r, a, { f: 1 })
+  for (let i = 0; i < 120 && p.alive; i++) r.step()
+  input(r, a, {})
+  expect(p.alive).toBe(false)
+}
+
+describe('match flow', () => {
+  test('needs 2 pilots, and only the host can start', () => {
     const r = rig()
-    expect(r.game.phase).toBe('wait')
     r.game.handle(0, { t: 'start' })
     expect(r.game.phase).toBe('wait')
-    r.game.setConnected(1, true)
+    r.game.connect(1, false)
     r.game.handle(1, { t: 'start' })
     expect(r.game.phase).toBe('wait')
     r.game.handle(0, { t: 'start' })
-    expect(r.game.phase).toBe('count')
-    stepFor(r.game, r.game.opts.countTime + 0.05)
+    stepFor(r, r.game.opts.countTime + 0.05)
     expect(r.game.phase).toBe('play')
     expect(r.events.some((e) => e.t === 'go')).toBe(true)
+    // and nobody can restart a match that is under way
+    r.game.handle(0, { t: 'start' })
+    r.game.handle(0, { t: 'lobby' })
+    expect(r.game.phase).toBe('play')
   })
 
-  test('plane always flies forward, steers toward the pad direction, and wraps around edges', () => {
-    const r = rig()
+  test('first to the target wins; a rematch starts clean', () => {
+    const r = rig({ scoreToWin: 1 })
     begin(r)
-    const p = r.game.planes[0]!
-    const x0 = p.x
-    stepFor(r.game, 0.3)
-    expect(p.x).toBeGreaterThan(x0 + 10)
-    expect(Math.abs(p.y - SPAWNS[0].y)).toBeLessThan(1)
-
-    // steer up: angle turns toward -PI/2 and plane climbs
-    input(r.game, 0, { u: 1 })
-    stepFor(r.game, 0.4)
-    input(r.game, 0, {})
-    expect(p.angle).toBeCloseTo(-Math.PI / 2, 1)
-    p.y = 120
-    const y0 = p.y
-    stepFor(r.game, 0.2)
-    expect(p.y).toBeLessThan(y0)
-
-    // wrapping: left/right; the top edge bounces back down instead of teleporting
-    p.x = WORLD.w - 1
-    p.y = PLAY.y0 + 1
-    p.angle = -Math.PI / 4
-    stepFor(r.game, 0.05)
-    expect(p.x).toBeLessThan(10)
-    expect(p.y).toBeGreaterThanOrEqual(PLAY.y0)
-    expect(p.vy).toBeGreaterThan(0)
-    expect(p.angle).toBeGreaterThan(0)
-  })
-
-  test('holding fire shoots along the heading on a cooldown; stale input stops firing', () => {
-    const r = rig()
-    begin(r)
-    const p = r.game.planes[0]!
-    p.angle = -Math.PI / 2
-    input(r.game, 0, { f: 1 })
-    stepFor(r.game, 0.45)
-    const shots = r.events.filter((e) => e.t === 'shoot')
-    expect(shots.length).toBe(3)
-    expect(r.game.bullets.length).toBeGreaterThan(0)
-    expect(r.game.bullets[0]!.vy).toBeLessThan(-150)
-    // stop sending input: after the timeout the trigger is released
-    const before = r.events.filter((e) => e.t === 'shoot').length
-    stepFor(r.game, 1.0)
-    expect(r.events.filter((e) => e.t === 'shoot').length).toBeLessThanOrEqual(before + 1)
-  })
-
-  test('bullets wrap and hits work across the seam (torus distance)', () => {
-    const r = rig()
-    begin(r)
-    const p0 = place(r.game, 0, 230, 100, 0)
-    const p1 = place(r.game, 1, 2, 100, 0)
-    expect(torusDist(p0.x, p0.y, p1.x, p1.y)).toBeLessThan(40)
-    input(r.game, 0, { f: 1 })
-    stepFor(r.game, 0.2)
-    expect(p1.hp).toBeLessThan(3)
-    expect(r.events.some((e) => e.t === 'hit' && e.on === 1)).toBe(true)
-  })
-
-  test('three hits down a plane, score a point, and bail out a parachuting pilot', () => {
-    const r = rig({ scoreToWin: 99 })
-    begin(r)
-    const p0 = place(r.game, 0, 100, 100, 0)
-    const p1 = place(r.game, 1, 130, 100, Math.PI)
-    let downs = 0
-    for (let i = 0; i < 3000 && downs < 1; i++) {
-      p0.x = p1.x - 30
-      p0.y = p1.y
-      p0.angle = 0
-      p0.fire = 0
-      input(r.game, 0, { f: 1 })
-      r.game.step(1 / 60)
-      if (r.game.scores[0]! > 0) downs++
-    }
-    expect(r.game.scores[0]).toBe(1)
-    expect(p1.alive).toBe(false)
-    expect(r.events.some((e) => e.t === 'boom' && e.side === 1)).toBe(true)
-    expect(r.game.pilots.length).toBe(1)
-    const pilot = r.game.pilots[0]!
-    expect(pilot.side).toBe(1)
-    // chute opens, pilot drifts down to the ground, then disappears
-    stepFor(r.game, 0.5)
-    expect(pilot.chute).toBe(true)
-    stepFor(r.game, 4.5)
-    expect(r.game.pilots.length).toBe(0)
-    expect(r.game.planes[1]!.alive).toBe(true)
-  })
-
-  test('shooting a parachuting pilot pops the chute for a bonus point', () => {
-    const r = rig({ scoreToWin: 99 })
-    begin(r)
-    const p0 = place(r.game, 0, 100, 100, 0)
-    const p1 = place(r.game, 1, 130, 100, Math.PI)
-    p1.hp = 1
-    input(r.game, 0, { f: 1 })
-    for (let i = 0; i < 120 && p1.alive; i++) r.game.step(1 / 60)
-    expect(r.game.scores[0]).toBe(1)
-    expect(r.game.pilots.length).toBe(1)
-    // let the chute open
-    input(r.game, 0, {})
-    stepFor(r.game, 0.45)
-    const pilot = r.game.pilots[0]!
-    expect(pilot.chute).toBe(true)
-    // line up under the pilot and shoot up
-    p0.x = pilot.x
-    p0.y = pilot.y + 22
-    p0.angle = -Math.PI / 2
-    p0.fire = 0
-    p0.vx = 0
-    p0.vy = 0
-    input(r.game, 0, { f: 1 })
-    for (let i = 0; i < 60 && !pilot.popped; i++) {
-      p0.x = pilot.x
-      p0.y = pilot.y + 22
-      p0.angle = -Math.PI / 2
-      p0.vx = 0
-      p0.vy = 0
-      r.game.step(1 / 60)
-    }
-    expect(pilot.popped).toBe(true)
-    expect(pilot.chute).toBe(false)
-    expect(r.game.scores[0]).toBe(2)
-    expect(r.events.some((e) => e.t === 'pop' && e.on === 1)).toBe(true)
-  })
-
-  test('spawn shield absorbs a bullet without damage', () => {
-    const r = rig()
-    begin(r)
-    place(r.game, 0, 100, 100, 0)
-    const p1 = place(r.game, 1, 130, 100, Math.PI)
-    p1.invuln = 1
-    input(r.game, 0, { f: 1 })
-    stepFor(r.game, 0.25)
-    expect(p1.hp).toBe(3)
-    expect(r.events.filter((e) => e.t === 'hit').length).toBe(0)
-  })
-
-  test('four-player free-for-all: everyone spawns, shooting any rival scores', () => {
-    const r = rig({ scoreToWin: 3 })
-    begin(r, [0, 1, 2, 3])
-    expect(r.game.connected).toEqual([true, true, true, true])
-    expect(r.game.activeSides()).toEqual([0, 1, 2, 3])
-    expect(r.game.planes.every((p) => p.alive)).toBe(true)
-    // side 2 shoots side 3
-    const p2 = place(r.game, 2, 100, 100, 0)
-    const p3 = place(r.game, 3, 130, 100, Math.PI)
-    p3.hp = 1
-    input(r.game, 2, { f: 1 })
-    stepFor(r.game, 0.2)
-    expect(r.game.scores[2]).toBe(1)
-    expect(r.game.scores[0]).toBe(0)
-    expect(r.events.some((e) => e.t === 'boom' && e.side === 3)).toBe(true)
-  })
-
-  test('first to scoreToWin ends the match; host rematch restarts; guest ready is tracked', () => {
-    const r = rig({ scoreToWin: 2 })
-    begin(r)
-    const p0 = place(r.game, 0, 100, 100, 0)
-    const p1 = place(r.game, 1, 130, 100, Math.PI)
-    for (let k = 0; k < 2; k++) {
-      p1.alive = true
-      p1.hp = 1
-      p1.invuln = 0
-      p1.x = p0.x + 30
-      p1.y = p0.y
-      p1.vx = 0
-      p1.vy = 0
-      p0.fire = 0
-      p0.x = p1.x - 30
-      p0.y = p1.y
-      p0.angle = 0
-      input(r.game, 0, { f: 1 })
-      for (let i = 0; i < 120 && p1.alive; i++) r.game.step(1 / 60)
-      if (r.game.phase === 'over') break
-    }
+    shootDown(r, 0, 1)
     expect(r.game.phase).toBe('over')
     expect(r.game.winner).toBe(0)
-    expect(r.events.some((e) => e.t === 'win' && e.side === 0)).toBe(true)
-
-    r.game.handle(1, { t: 'ready', on: true })
+    r.game.handle(1, { t: 'ready' })
     expect(r.game.ready[1]).toBe(true)
-    expect(r.game.phase).toBe('over')
     r.game.handle(0, { t: 'start' })
     expect(r.game.phase).toBe('count')
     expect(r.game.scores).toEqual([0, 0, 0, 0])
@@ -254,84 +85,228 @@ describe('biplanes game', () => {
     expect(r.game.ready).toEqual([false, false, false, false])
   })
 
-  test('two-player game pauses when the guest drops; three-player game keeps going without them', () => {
-    const r2 = rig()
-    begin(r2)
-    const p = r2.game.planes[0]!
-    input(r2.game, 0, { u: 1 })
-    r2.game.setConnected(1, false)
-    const a0 = p.angle
-    stepFor(r2.game, 0.5)
-    expect(p.angle).toBe(a0) // paused
-    r2.game.setConnected(1, true)
-    input(r2.game, 0, { u: 1 })
-    stepFor(r2.game, 0.3)
-    expect(p.angle).not.toBe(a0)
-
-    const r3 = rig()
-    begin(r3, [0, 1, 2])
-    r3.game.setConnected(2, false)
-    expect(r3.game.planes[2]!.active).toBe(false)
-    expect(r3.game.planes[2]!.alive).toBe(false)
-    expect(r3.game.activeSides()).toEqual([0, 1])
-    const before = r3.game.planes[0]!.x
-    stepFor(r3.game, 0.2)
-    expect(r3.game.planes[0]!.x).not.toBe(before)
-  })
-
-  test('joining mid-match puts a phone on the sideline until the next round', () => {
+  test('a duel freezes when the guest drops and resumes with a countdown', () => {
     const r = rig()
     begin(r)
-    r.game.setConnected(2, true)
-    expect(r.game.connected[2]).toBe(true)
-    expect(r.game.planes[2]!.active).toBe(false)
-    expect(r.game.activeSides()).toEqual([0, 1])
-    // next round includes them
-    r.game.phase = 'over'
-    r.game.handle(0, { t: 'start' })
+    const x = r.game.planes[0]!.x
+    r.game.disconnect(1)
+    stepFor(r, 1)
+    expect(r.game.paused).toBe(true)
+    expect(r.game.planes[0]!.x).toBe(x)
+    r.game.connect(1, true)
+    r.step()
     expect(r.game.phase as string).toBe('count')
-    expect(r.game.activeSides()).toEqual([0, 1, 2])
+    expect(r.game.planes[0]!.x).toBe(x)
+    stepFor(r, r.game.opts.resumeTime + 0.1)
+    expect(r.game.phase).toBe('play')
+    expect(r.game.planes[0]!.x).not.toBe(x)
   })
 
-  test('flying down into the ground crashes: explosion, pilot, point lost, respawn', () => {
-    const r = rig({ scoreToWin: 99 })
-    begin(r)
-    r.game.scores[0] = 2
-    const p = place(r.game, 0, 100, CRASH_Y - 4, Math.PI / 2)
-    stepFor(r.game, 0.2)
-    expect(p.alive).toBe(false)
-    expect(r.events.some((e) => e.t === 'boom' && e.side === 0)).toBe(true)
-    expect(r.game.scores[0]).toBe(1)
-    expect(r.game.scores[1]).toBe(0)
-    expect(r.game.pilots.length).toBe(1)
-    expect(r.game.pilots[0]!.side).toBe(0)
-    expect(r.game.pilots[0]!.chute).toBe(true)
-    // crashing at zero never goes negative
-    stepFor(r.game, r.game.opts.respawnTime + 0.1)
-    expect(p.alive).toBe(true)
-    r.game.scores[0] = 0
-    p.y = CRASH_Y - 2
-    p.angle = Math.PI / 2
-    stepFor(r.game, 0.15)
-    expect(r.game.scores[0]).toBe(0)
-  })
-
-  test('bullets stop at the ground and at the top instead of wrapping vertically', () => {
+  test('the host can take a frozen match back to the lobby', () => {
     const r = rig()
     begin(r)
-    place(r.game, 0, 100, 100, Math.PI / 2)
-    input(r.game, 0, { f: 1 })
-    stepFor(r.game, 0.5)
-    // a bullet fired straight down reaches the ground and is removed
-    expect(r.game.bullets.every((b) => b.y < GROUND_Y - 1)).toBe(true)
+    r.game.disconnect(1)
+    stepFor(r, 0.2)
+    r.game.handle(0, { t: 'lobby' })
+    stepFor(r, 0.2)
+    expect(r.game.phase as string).toBe('wait')
   })
 
-  test('wrap helpers keep values inside the play field', () => {
-    expect(wrapX(-1)).toBe(WORLD.w - 1)
-    expect(wrapX(WORLD.w + 5)).toBe(5)
-    expect(torusDist(2, 100, WORLD.w - 2, 100)).toBe(4)
-    expect(torusDist(100, 30, 100, 150)).toBe(120)
-    expect(HIT_R).toBeGreaterThan(0)
-    expect(GROUND_Y).toBeGreaterThan(150)
+  test('the match freezes while the host phone is away', () => {
+    const r = rig()
+    begin(r)
+    r.game.away = true
+    const x = r.game.planes[1]!.x
+    stepFor(r, 0.5)
+    expect(r.game.planes[1]!.x).toBe(x)
+    r.game.away = false
+    r.step()
+    expect(r.game.phase as string).toBe('count')
   })
+
+  test('with 3 pilots the dogfight goes on, and the one who dropped flies back in with their score', () => {
+    const r = rig()
+    begin(r, [0, 1, 2])
+    r.game.scores[2] = 3
+    r.game.disconnect(2)
+    expect(r.game.paused).toBe(false)
+    expect(r.game.planes[2]!.active).toBe(false)
+    r.game.connect(2, true)
+    stepFor(r, r.game.opts.respawnTime + 0.1)
+    expect(r.game.planes[2]!.alive).toBe(true)
+    expect(r.game.scores[2]).toBe(3)
+  })
+
+  test('when two of three drop and one returns, the missing one is not left as a target', () => {
+    const r = rig()
+    begin(r, [0, 1, 2])
+    r.game.disconnect(1)
+    r.game.disconnect(2)
+    r.step()
+    expect(r.game.paused).toBe(true)
+    r.game.connect(1, true)
+    r.step()
+    expect(r.game.paused).toBe(false)
+    expect(r.game.planes.map((p) => p.active)).toEqual([true, true, false, false])
+  })
+
+  test('a newcomer watches until the next match, even in an abandoned seat', () => {
+    const r = rig()
+    begin(r)
+    r.game.connect(2, false)
+    expect(r.game.planes[2]!.active).toBe(false)
+    r.game.disconnect(1)
+    r.game.connect(1, false)
+    expect(r.game.planes[1]!.active).toBe(false)
+    // The duel can't go on, so the host may start over with whoever is here.
+    expect(r.game.paused).toBe(true)
+    r.game.handle(0, { t: 'start' })
+    expect(r.game.planes.map((p) => p.active)).toEqual([true, true, true, false])
+  })
+})
+
+describe('flight', () => {
+  test('flies forward, turns to the wanted heading, wraps sideways and bounces off the top', () => {
+    const r = rig()
+    begin(r)
+    const p = r.game.planes[0]!
+    expect(p.x).toBeGreaterThan(SPAWNS[0].x)
+    expect(p.y).toBe(SPAWNS[0].y)
+    input(r, 0, { a: headingOf(3, -1) }) // the stick is analog, not 8-way
+    stepFor(r, 0.4)
+    expect(p.angle).toBeCloseTo(Math.atan2(-1, 3), 1)
+    input(r, 0, {})
+    place(r, 0, WORLD.w - 1, PLAY.y0 + 1, -Math.PI / 4)
+    stepFor(r, 0.05)
+    expect(p.x).toBeLessThan(10)
+    expect(p.y).toBeGreaterThanOrEqual(PLAY.y0)
+    expect(p.angle).toBeGreaterThan(0)
+  })
+
+  test('reversing always climbs, whichever way the plane was going', () => {
+    for (const [angle, a] of [
+      [0, headingOf(-1, 0)],
+      [Math.PI, RIGHT],
+      [-Math.PI + 0.0001, RIGHT],
+    ] as const) {
+      const r = rig()
+      begin(r)
+      const p = place(r, 0, 128, 100, angle)
+      input(r, 0, { a })
+      stepFor(r, 0.6)
+      expect(p.y).toBeLessThan(100)
+    }
+  })
+
+  test('flying into the ground costs a point, never below zero, and bails the pilot out', () => {
+    const r = rig()
+    begin(r)
+    r.game.scores[0] = 1
+    for (const lost of [-1, 0]) {
+      const p = place(r, 0, 100, CRASH_Y - 2, Math.PI / 2)
+      stepFor(r, 0.1)
+      expect(p.alive).toBe(false)
+      expect(r.game.scores[0]).toBe(0)
+      expect(r.game.pilots.at(-1)!.side).toBe(0)
+      const boom = r.events.findLast((e) => e.t === 'boom')!
+      expect(boom.by).toBeNull()
+      expect(boom.points + 0).toBe(lost)
+      stepFor(r, r.game.opts.respawnTime + 0.05)
+      expect(r.game.planes[0]!.alive).toBe(true)
+    }
+  })
+})
+
+describe('guns', () => {
+  test('holding fire shoots on a cooldown; a phone gone silent lets go of the trigger', () => {
+    const r = rig()
+    begin(r)
+    place(r, 1, 128, 60, UP)
+    input(r, 1, { f: 1 })
+    stepFor(r, 0.45)
+    const shots = () => r.events.filter((e) => e.t === 'shoot' && e.side === 1).length
+    expect(shots()).toBe(3)
+    for (let i = 0; i < 60; i++) r.game.step(NO_INPUT)
+    const after = shots()
+    expect(after).toBeLessThanOrEqual(6)
+    for (let i = 0; i < 60; i++) r.game.step(NO_INPUT)
+    expect(shots()).toBe(after)
+  })
+
+  test('the hit area follows the fuselage and reaches across the sides', () => {
+    const p = { ...makePlane(0, true), x: 2, y: 100, angle: 0 }
+    expect(hitsPlane(14, 100, p)).toBe(true) // nose
+    expect(hitsPlane(WORLD.w - 10, 100, p)).toBe(true) // tail, across the seam
+    expect(hitsPlane(2, 109, p)).toBe(false) // just under the wheels
+    p.angle = Math.PI / 2
+    expect(hitsPlane(2, 112, p)).toBe(true)
+    expect(hitsPlane(14, 100, p)).toBe(false)
+  })
+
+  test('three hits down a plane and score; the pilot parachutes to the ground', () => {
+    const r = rig()
+    begin(r)
+    place(r, 0, 230, 100, 0) // shooting across the seam
+    const p1 = place(r, 1, 10, 100, 0)
+    input(r, 0, { f: 1 })
+    for (let i = 0; i < 240 && p1.alive; i++) r.step()
+    input(r, 0, {})
+    expect(r.events.filter((e) => e.t === 'hit').length).toBe(3)
+    expect(r.game.scores).toEqual([1, 0, 0, 0])
+    const pilot = r.game.pilots[0]!
+    stepFor(r, 0.5)
+    expect(pilot.chute).toBe(true)
+    stepFor(r, 6)
+    expect(r.game.pilots.length).toBe(0)
+    expect(r.game.planes[1]!.alive).toBe(true)
+  })
+
+  test('popping a parachute scores a bonus point', () => {
+    const r = rig()
+    begin(r)
+    shootDown(r, 0, 1)
+    stepFor(r, 0.45)
+    const pilot = r.game.pilots[0]!
+    place(r, 0, pilot.x, pilot.y + 24, -Math.PI / 2)
+    input(r, 0, { f: 1 })
+    stepFor(r, 0.3)
+    expect(pilot.popped).toBe(true)
+    expect(r.game.scores[0]).toBe(2)
+  })
+
+  test('the spawn shield soaks up bullets', () => {
+    const r = rig()
+    begin(r)
+    place(r, 0, 100, 100, 0)
+    const p1 = place(r, 1, 140, 100, 0)
+    p1.invuln = 1
+    input(r, 0, { f: 1 })
+    stepFor(r, 0.4)
+    expect(p1.hp).toBe(3)
+  })
+
+  test('in a four-way fight any rival counts', () => {
+    const r = rig()
+    begin(r, [0, 1, 2, 3])
+    shootDown(r, 2, 3)
+    expect(r.game.scores).toEqual([0, 0, 1, 0])
+  })
+
+  test('bullets stop at the ground', () => {
+    const r = rig()
+    begin(r)
+    place(r, 0, 100, 100, Math.PI / 2)
+    input(r, 0, { f: 1 })
+    stepFor(r, 0.02)
+    input(r, 0, { a: UP })
+    stepFor(r, 0.4)
+    expect(r.game.bullets.every((b) => b.y < GROUND_Y)).toBe(true)
+    expect(r.game.bullets.length).toBe(0)
+  })
+})
+
+test('sideways wrapping', () => {
+  expect(wrapX(-1)).toBe(WORLD.w - 1)
+  expect(wrapDx(2, WORLD.w - 2)).toBe(-4)
+  expect(wrapDx(WORLD.w - 2, 2)).toBe(4)
 })
