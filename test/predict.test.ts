@@ -159,7 +159,7 @@ test('a snapshot survives the wire and a busy one still fits in a network packet
   const s: Snapshot = {
     ...game.snapshot(),
     tick: 36_000,
-    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, speed: 84.25, rolling: false, rising: true, stalled: true, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
+    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, speed: 84.25, rolling: false, rising: true, stalled: true, empty: false, held: true, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
     phase: 'play',
     away: true,
     winner: 2,
@@ -167,7 +167,7 @@ test('a snapshot survives the wire and a busy one still fits in a network packet
     inputs: SIDES.map((i) => ({ a: 200 + i, f: 1, e: i === 2 ? 1 : 0 })),
     acks: [0, 36_000, 36_001, 36_002],
     bullets: Array.from({ length: 16 }, (_, i) => ({ id: 400 + i, x: 123.45, y: 98.76, angle: -1.2345, side: (i % 4) as 0, life: 1.23 })),
-    pilots: [{ id: 5, side: 3, x: 1.5, y: 2.5, vx: -3.25, vy: 4, chute: true, popped: false, landed: false, age: 0.5 }],
+    pilots: [{ side: 3, x: 1.5, y: 2.5, vx: -3.25, vy: 4, chute: true, popped: false, landed: false, age: 0.5 }],
   }
   const raw = JSON.stringify({ t: 'state', s: packSnapshot(s) })
   expect(unpackSnapshot(JSON.parse(raw).s)).toEqual(s)

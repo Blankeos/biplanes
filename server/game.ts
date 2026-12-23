@@ -1,7 +1,7 @@
 // Authoritative free-for-all dogfight. Runs in the host phone's browser; guests send inputs.
 import {
   DT,
-  GROUND_Y,
+
   HEADINGS,
   NO_INPUT,
   SCORE_TO_WIN,
@@ -165,6 +165,7 @@ export class Game implements World {
   }
 
   private retire(side: Side) {
+    this.pilots = this.pilots.filter((o) => o.side !== side)
     const p = this.planes[side]!
     if (p.alive && this.phase === 'play') this.emit({ t: 'boom', side, by: null, x: p.x, y: p.y, points: 0 })
     this.planes[side] = makePlane(side, false)
@@ -243,22 +244,32 @@ export class Game implements World {
   private play() {
     for (const side of SIDES) {
       const p = this.planes[side]!
-      if (!p.active || p.alive) continue
+      if (!p.active || (p.alive && !p.empty) || this.pilots.some((o) => o.side === side)) continue
       p.respawn -= DT
       if (p.respawn > 0) continue
+      if (p.alive) this.down(side, p, null, 0) // their old plane is still falling
       this.planes[side] = this.newPlane(side)
       this.emit({ t: 'spawn', side, x: SPAWNS[side].x, y: PARKED_Y })
     }
 
-    stepWorld(this, this.inputs, DT, (side, b) => {
-      this.bullets.push({ ...b, id: this.nextId++ })
-      this.emit({ t: 'shoot', side, x: b.x, y: b.y, angle: b.angle })
+    stepWorld(this, this.inputs, DT, (side, deed) => {
+      if (deed.did === 'shoot') {
+        const { x, y, angle } = deed.bullet
+        this.bullets.push({ ...deed.bullet, id: this.nextId++ })
+        return this.emit({ t: 'shoot', side, x, y, angle })
+      }
+      if (deed.did === 'eject') this.planes[side]!.respawn = this.opts.respawnTime
+      this.emit({ t: deed.did, side, x: deed.pilot.x, y: deed.pilot.y })
     })
 
     for (const side of SIDES) {
       const p = this.planes[side]!
       if (!p.alive || !crashed(p)) continue
       p.y = Math.min(p.y, CRASH_Y)
+      if (p.empty) {
+        this.down(side, p, null, 0)
+        continue
+      }
       const lost = Math.min(1, this.scores[side]!)
       this.scores[side]! -= lost
       this.down(side, p, null, -lost)
@@ -274,6 +285,10 @@ export class Game implements World {
       const p = this.planes[side]!
       if (side === b.side || !p.alive || !hitsPlane(b.x, b.y, p)) continue
       if (p.invuln > 0) return true // the spawn shield soaks it up
+      if (p.empty) {
+        this.down(side, p, null, 0) // nothing to win from an empty plane
+        return true
+      }
       p.hp--
       this.emit({ t: 'hit', side: b.side, on: side, x: b.x, y: b.y, hp: p.hp })
       if (p.hp <= 0) {
@@ -301,26 +316,11 @@ export class Game implements World {
     this.emit({ t: 'win', side })
   }
 
-  /** Explosion, and the pilot bails out. */
+  /** Explosion. Whoever is still inside goes with it. */
   private down(side: Side, p: PlaneView, by: Side | null, points: number) {
     p.hp = 0
     p.alive = false
-    p.respawn = this.opts.respawnTime
-    const low = p.y > GROUND_Y - 36
-    const vx = Math.cos(p.angle) * p.speed
-    const vy = Math.sin(p.angle) * p.speed
-    this.pilots.push({
-      id: this.nextId++,
-      side,
-      x: p.x,
-      y: p.y,
-      vx: vx * (low ? 0.2 : 0.35),
-      vy: low ? 12 : vy * 0.35 - 34,
-      chute: low,
-      popped: false,
-      landed: false,
-      age: 0,
-    })
+    if (!p.empty) p.respawn = this.opts.respawnTime
     this.emit({ t: 'boom', side, by, x: p.x, y: p.y, points })
   }
 

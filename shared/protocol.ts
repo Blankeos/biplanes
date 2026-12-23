@@ -43,6 +43,8 @@ export interface PlaneView {
   rolling: boolean // on its wheels
   rising: boolean // just off the runway, still under takeoff power
   stalled: boolean // too slow to fly: the nose falls and the stick does nothing
+  empty: boolean // the pilot bailed out; it falls by itself
+  held: boolean // this side's eject button was down on the last tick, so only a new press counts
   hp: number
   alive: boolean
   active: boolean // playing in the current match
@@ -60,8 +62,8 @@ export interface BulletView {
   life: number
 }
 
+/** Out of the plane. At most one per side. */
 export interface PilotView {
-  id: number
   side: Side
   x: number
   y: number
@@ -116,6 +118,8 @@ export type ServerEvent =
   /** `by` is the shooter, or null for flying into the ground / dropping out. */
   | { t: 'boom'; side: Side; by: Side | null; x: number; y: number; points: number }
   | { t: 'pop'; side: Side; on: Side; x: number; y: number }
+  | { t: 'eject'; side: Side; x: number; y: number }
+  | { t: 'chute'; side: Side; x: number; y: number }
   | { t: 'spawn'; side: Side; x: number; y: number }
   | { t: 'go' }
   | { t: 'win'; side: Side }
@@ -165,9 +169,9 @@ export function packSnapshot(s: Snapshot): PackedSnapshot {
     bits(s.connected),
     s.inputs.flatMap((i) => [i.a, buttonsOf(i)]),
     s.acks,
-    s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), r2(p.speed), p.hp, bits([p.alive, p.active, p.stalled, p.rolling, p.rising]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
+    s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), r2(p.speed), p.hp, bits([p.alive, p.active, p.stalled, p.rolling, p.rising, p.empty, p.held]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
     s.bullets.map((b) => [b.id, r2(b.x), r2(b.y), r4(b.angle), b.side, r2(b.life)]),
-    s.pilots.map((p) => [p.id, p.side, r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), bits([p.chute, p.popped, p.landed]), r2(p.age)]),
+    s.pilots.map((p) => [p.side, r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), bits([p.chute, p.popped, p.landed]), r2(p.age)]),
   ]
 }
 
@@ -197,13 +201,14 @@ export function unpackSnapshot(p: PackedSnapshot): Snapshot {
       stalled: bit(f!, 2),
       rolling: bit(f!, 3),
       rising: bit(f!, 4),
+      empty: bit(f!, 5),
+      held: bit(f!, 6),
       respawn: respawn!,
       invuln: invuln!,
       fire: fire!,
     })),
     bullets: bullets.map(([id, x, y, angle, side, life]) => ({ id: id!, x: x!, y: y!, angle: angle!, side: side as Side, life: life! })),
-    pilots: pilots.map(([id, side, x, y, vx, vy, f, age]) => ({
-      id: id!,
+    pilots: pilots.map(([side, x, y, vx, vy, f, age]) => ({
       side: side as Side,
       x: x!,
       y: y!,

@@ -298,7 +298,7 @@ describe('flight', () => {
     }
   })
 
-  test('flying into the ground costs a point, never below zero, and bails the pilot out', () => {
+  test('flying into the ground costs a point, never below zero, and takes the pilot with it', () => {
     const r = rig()
     begin(r)
     r.game.scores[0] = 1
@@ -307,7 +307,7 @@ describe('flight', () => {
       stepFor(r, 0.1)
       expect(p.alive).toBe(false)
       expect(r.game.scores[0]).toBe(0)
-      expect(r.game.pilots.at(-1)!.side).toBe(0)
+      expect(r.game.pilots).toEqual([])
       const boom = r.events.findLast((e) => e.t === 'boom')!
       expect(boom.by).toBeNull()
       expect(boom.points + 0).toBe(lost)
@@ -352,6 +352,73 @@ describe('the hangar', () => {
   })
 })
 
+/** Press and let go of the eject button. */
+function eject(r: Rig, side: Side) {
+  const before = r.held[side]!
+  input(r, side, { ...before, e: 1 })
+  r.step()
+  r.step()
+  input(r, side, { ...before, e: 0 })
+  r.step()
+}
+
+describe('bailing out', () => {
+  test('one press gets you out, a second opens the chute, and holding the button does neither twice', () => {
+    const r = rig()
+    begin(r)
+    const p = place(r, 0, 60, 80)
+    input(r, 0, { e: 1 })
+    stepFor(r, 0.3)
+    const pilot = r.game.pilots[0]!
+    expect(pilot).toMatchObject({ side: 0, chute: false })
+    expect(p).toMatchObject({ empty: true, alive: true })
+    input(r, 0, {})
+    r.step()
+    eject(r, 0)
+    expect(pilot.chute).toBe(true)
+    stepFor(r, 0.5)
+    expect(pilot.vy).toBeGreaterThan(0)
+    expect(pilot.vy).toBeLessThan(35)
+    expect(r.events.filter((e) => e.t === 'eject' || e.t === 'chute').map((e) => e.t)).toEqual(['eject', 'chute'])
+  })
+
+  test('there is nothing to bail out of on the runway', () => {
+    const r = rig()
+    begin(r)
+    eject(r, 0)
+    expect(r.game.pilots).toEqual([])
+  })
+
+  test('the empty plane noses down and falls, and costs nobody a point', () => {
+    const r = rig()
+    begin(r)
+    r.game.scores[0] = 2
+    const p = place(r, 0, 60, 80)
+    eject(r, 0)
+    eject(r, 0)
+    input(r, 0, { a: UP, f: 1 })
+    stepFor(r, 0.4)
+    expect(Math.sin(p.angle)).toBeGreaterThan(0.8) // whatever the stick says
+    stepFor(r, 2)
+    expect(p.alive).toBe(false)
+    expect(r.game.scores).toEqual([2, 0, 0, 0])
+    expect(r.events.some((e) => e.t === 'shoot')).toBe(false)
+  })
+
+  test('bailing out of a doomed plane denies the rival the point', () => {
+    const r = rig()
+    begin(r)
+    const p = place(r, 1, 140, 100)
+    p.hp = 1
+    eject(r, 1)
+    place(r, 0, p.x - 40, p.y + 2, 0)
+    input(r, 0, { f: 1 })
+    for (let i = 0; i < 60 && p.alive; i++) r.step()
+    expect(p.alive).toBe(false)
+    expect(r.game.scores).toEqual([0, 0, 0, 0])
+  })
+})
+
 describe('guns', () => {
   test('holding fire shoots on a cooldown; a phone gone silent lets go of the trigger', () => {
     const r = rig()
@@ -378,7 +445,7 @@ describe('guns', () => {
     expect(hitsPlane(14, 100, p)).toBe(false)
   })
 
-  test('three hits down a plane and score; the pilot parachutes to the ground', () => {
+  test('three hits down a plane and score', () => {
     const r = rig()
     begin(r)
     place(r, 0, 230, 100, 0) // shooting across the seam
@@ -388,25 +455,23 @@ describe('guns', () => {
     input(r, 0, {})
     expect(r.events.filter((e) => e.t === 'hit').length).toBe(3)
     expect(r.game.scores).toEqual([1, 0, 0, 0])
-    const pilot = r.game.pilots[0]!
-    stepFor(r, 0.5)
-    expect(pilot.chute).toBe(true)
-    stepFor(r, 6)
-    expect(r.game.pilots.length).toBe(0)
+    stepFor(r, r.game.opts.respawnTime + 0.1)
     expect(r.game.planes[1]!.alive).toBe(true)
   })
 
   test('popping a parachute scores a bonus point', () => {
     const r = rig()
     begin(r)
-    shootDown(r, 0, 1)
+    place(r, 1, 140, 80)
+    eject(r, 1)
+    eject(r, 1)
     stepFor(r, 0.45)
     const pilot = r.game.pilots[0]!
     place(r, 0, pilot.x, pilot.y + 24, -Math.PI / 2)
     input(r, 0, { f: 1 })
     stepFor(r, 0.3)
     expect(pilot.popped).toBe(true)
-    expect(r.game.scores[0]).toBe(2)
+    expect(r.game.scores[0]).toBe(1)
   })
 
   test('the spawn shield soaks up bullets', () => {

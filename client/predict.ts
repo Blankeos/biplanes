@@ -114,9 +114,10 @@ export class Predictor {
     this.inputs[this.side] = own
     // A plane that hit something waits there for the host's explosion.
     const down = w.planes.map((p) => (crashed(p) ? { ...p } : null))
-    stepWorld(w, this.inputs, DT, (side, b) => {
-      w.bullets.push({ ...b, id: this.shotId-- })
-      if (live && side === this.side) this.onShot(b)
+    stepWorld(w, this.inputs, DT, (side, deed) => {
+      if (deed.did !== 'shoot') return
+      w.bullets.push({ ...deed.bullet, id: this.shotId-- })
+      if (live && side === this.side) this.onShot(deed.bullet)
     })
     w.planes.forEach((p, i) => Object.assign(p, down[i] ?? { y: Math.min(p.y, CRASH_Y) }))
     // Only the host decides damage, but a bullet that reached a plane should not fly out the back.

@@ -2,7 +2,7 @@
 // Planes roll, lift off, and then always fly forward toward the heading you steer. Left/right wrap; the top edge is a
 // ceiling; the ground is solid. The host simulation and every guest's prediction run this same
 // code, so it must stay free of randomness and clocks.
-import { GROUND_Y, HEADINGS, PLAY, START_HP, WORLD, type BulletView, type Input, type PilotView, type PlaneView, type Side, type World } from './protocol'
+import { GROUND_Y, HEADINGS, NO_INPUT, PLAY, START_HP, WORLD, type BulletView, type Input, type PilotView, type PlaneView, type Side, type World } from './protocol'
 
 /** What the engine settles at in level flight. */
 export const SPEED = 84
@@ -79,7 +79,7 @@ export function headingOf(dx: number, dy: number): number {
 
 export function makePlane(side: Side, active: boolean): PlaneView {
   const sp = SPAWNS[side]
-  return { x: sp.x, y: PARKED_Y, angle: sp.angle, speed: 0, rolling: true, rising: false, stalled: false, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
+  return { x: sp.x, y: PARKED_Y, angle: sp.angle, speed: 0, rolling: true, rising: false, stalled: false, empty: false, held: true, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
 }
 
 export function stepPlane(p: PlaneView, input: Input, dt: number) {
@@ -97,7 +97,7 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   let wanted = input.a >= 0 ? (input.a / HEADINGS) * TAU : null
   if (p.rising && (wanted === null || Math.sin(wanted) > -Math.sin(CLIMB_OUT))) wanted = Math.cos(p.angle) > -0.01 ? -CLIMB_OUT : Math.PI + CLIMB_OUT
 
-  if (p.stalled) {
+  if (p.stalled || p.empty) {
     // Nobody is steering. Straight up falls over to the right; the margin keeps rounding from deciding.
     const down = Math.cos(p.angle) > -0.01 ? 1 : -1
     const left = Math.abs(normAngle(Math.PI / 2 - p.angle))
@@ -112,7 +112,8 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   }
 
   // Height is speed: climbing spends it, diving earns it, and the engine evens it out.
-  const pull = p.rising ? ROLL / 2 : THRUST * (SPEED - p.speed) + GRAVITY * Math.sin(p.angle)
+  const engine = p.empty ? 0 : THRUST * (SPEED - p.speed)
+  const pull = p.rising ? ROLL / 2 : engine + GRAVITY * Math.sin(p.angle)
   p.speed = Math.max(0, Math.min(MAX_SPEED, p.speed + pull * dt))
   p.stalled = p.speed < (p.stalled ? RECOVERED : STALL)
 
@@ -149,21 +150,23 @@ export function stepBullet(b: BulletView, dt: number): boolean {
   return b.life > 0 && b.y >= PLAY.y0 - 4 && b.y < GROUND_Y - 1 && !inHangar(b.x, b.y)
 }
 
-/** Fall, open the chute, sway down, land; false once the landed pilot has left. */
+/** Out of the cockpit: a hop up and over, keeping some of the plane's speed. */
+function bailOut(side: Side, p: PlaneView): PilotView {
+  p.empty = true
+  p.rising = false
+  const vx = Math.cos(p.angle) * p.speed * 0.4
+  const vy = Math.sin(p.angle) * p.speed * 0.35 - 70
+  return { side, x: p.x, y: p.y, vx, vy, chute: false, popped: false, landed: false, age: 0 }
+}
+
+/** Fall, sway down under the chute, land; false once the landed pilot has left. */
 export function stepPilot(p: PilotView, dt: number): boolean {
   p.age += dt
   if (p.landed) return p.age <= 1.1
   if (p.chute) {
     p.vy += (26 - p.vy) * Math.min(1, 6 * dt)
-    p.vx = Math.sin(p.age * 3 + p.id) * 14
-  } else {
-    p.vy += (p.popped ? 240 : 170) * dt
-    if (!p.popped && p.age >= 0.3) {
-      p.chute = true
-      p.vx *= 0.25
-      p.vy = Math.min(p.vy, 18)
-    }
-  }
+    p.vx = Math.sin(p.age * 3 + p.side) * 14
+  } else p.vy += 170 * dt
   p.x = wrapX(p.x + p.vx * dt)
   p.y += p.vy * dt
   if (p.y >= GROUND_Y) {
@@ -177,17 +180,34 @@ export function stepPilot(p: PilotView, dt: number): boolean {
   return true
 }
 
-/** Fly every living plane, fire held triggers, and move bullets and pilots by one step. */
-export function stepWorld(w: World, inputs: readonly Input[], dt: number, onShot: (side: Side, bullet: Omit<BulletView, 'id'>) => void) {
+/** What pilots did during a step. */
+export type Deed = { did: 'shoot'; bullet: Omit<BulletView, 'id'> } | { did: 'eject' | 'chute'; pilot: PilotView }
+
+/** Fly every plane, follow every button, and move bullets and pilots by one step. */
+export function stepWorld(w: World, inputs: readonly Input[], dt: number, tell: (side: Side, deed: Deed) => void) {
   w.planes.forEach((p, i) => {
-    if (!p.active || !p.alive) return
+    if (!p.active) return
     const side = i as Side
     const input = inputs[side]!
-    stepPlane(p, input, dt)
+    const eject = input.e === 1 && !p.held
+    p.held = input.e === 1
+    const pilot = w.pilots.find((o) => o.side === side)
+    if (pilot && eject && !pilot.chute && !pilot.popped && !pilot.landed) {
+      pilot.chute = true
+      tell(side, { did: 'chute', pilot })
+    }
+    if (!p.alive) return
+    stepPlane(p, p.empty ? NO_INPUT : input, dt)
+    if (p.empty) return
+    if (eject && !p.rolling && !crashed(p)) {
+      const out = bailOut(side, p)
+      w.pilots.push(out)
+      return tell(side, { did: 'eject', pilot: out })
+    }
     if (!input.f || p.fire > 1e-6 || p.rolling || crashed(p)) return
     p.fire = FIRE_COOLDOWN
     p.invuln = 0 // whoever shoots can be shot
-    onShot(side, { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE })
+    tell(side, { did: 'shoot', bullet: { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE } })
   })
   w.bullets = w.bullets.filter((b) => stepBullet(b, dt))
   w.pilots = w.pilots.filter((p) => stepPilot(p, dt))
