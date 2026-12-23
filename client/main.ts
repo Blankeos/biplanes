@@ -150,13 +150,15 @@ function happen(e: ServerEvent) {
       if (e.on === at.you) buzz(18)
       break
     case 'eject':
+      sfx.eject()
       fx.puff(e.x, e.y)
       break
     case 'chute':
+      sfx.chute()
       fx.puff(e.x, e.y - 20)
       break
     case 'splat':
-      sfx.hit()
+      sfx.splat()
       fx.puff(e.x, e.y - 3)
       if (e.points) fx.note(e.x, e.y, e.points > 0 ? '+1' : '-1', SIDE_COLORS[e.by ?? e.side].light)
       if (e.side === at.you) buzz([40, 35, 80])
@@ -405,7 +407,9 @@ function makeSound(world: World | null) {
   const on = !!world && s?.phase === 'play' && !s.paused
   const mine = world?.planes[at.you]
   sfx.music(on, on && Math.max(...s.scores) === SCORE_TO_WIN - 1)
-  sfx.engine(on && !!mine?.alive, mine ? Math.sin(mine.angle) : 0)
+  const inside = on && !!mine?.alive && !mine.empty
+  sfx.engine(inside, mine?.speed)
+  if (inside && mine.stalled) sfx.stall()
 }
 
 /** What the eject key does right now, and whether it had better be soon. */

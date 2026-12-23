@@ -13,6 +13,7 @@ export class Sfx {
   private eighth = 0.15
   private engOsc: OscillatorNode | null = null
   private engGain: GainNode | null = null
+  private nextHorn = 0
   muted = false
 
   constructor() {
@@ -148,6 +149,32 @@ export class Sfx {
     this.tone(660, 0.1, { type: 'square', vol: 0.05, to: 180, delay: 0.03 })
   }
 
+  /** Out of the cockpit: a spring and a whoosh. */
+  eject() {
+    this.tone(180, 0.14, { type: 'square', vol: 0.08, to: 720 })
+    this.noise(0.2, 0.1, 900, 3200)
+  }
+
+  /** Silk catching air. */
+  chute() {
+    this.noise(0.22, 0.2, 700, 180)
+    this.tone(260, 0.18, { type: 'triangle', vol: 0.12, to: 420, delay: 0.03 })
+  }
+
+  /** A pilot down. */
+  splat() {
+    this.tone(330, 0.24, { type: 'square', vol: 0.07, to: 70 })
+    this.noise(0.09, 0.2, 700, 120, 0.02)
+  }
+
+  /** The horn in the cockpit; call it every frame while stalled. */
+  stall() {
+    const now = this.ctx?.currentTime ?? 0
+    if (now < this.nextHorn) return
+    this.nextHorn = now + 0.22
+    this.tone(494, 0.1, { type: 'square', vol: 0.06 })
+  }
+
   go() {
     ;[523, 659, 784, 1047].forEach((f, i) => this.tone(f, 0.09, { vol: 0.09, delay: i * 0.065 }))
   }
@@ -181,13 +208,13 @@ export class Sfx {
     ;[392, 523, 659, 784].forEach((f, i) => this.tone(f, 0.07, { vol: 0.07, delay: i * 0.055 }))
   }
 
-  /** `dive` runs from -1 (straight up, labouring) to 1 (straight down, screaming). */
-  engine(on: boolean, dive = 0) {
+  /** You hear your speed: it ticks over on the runway, labours in a climb and screams in a dive. */
+  engine(on: boolean, speed = 0) {
     const ctx = this.ctx
     if (!ctx || !this.engGain || !this.engOsc) return
     const t = ctx.currentTime
     this.engGain.gain.setTargetAtTime(on ? 0.035 : 0, t, 0.08)
-    this.engOsc.frequency.setTargetAtTime(76 + dive * 16, t, 0.12)
+    this.engOsc.frequency.setTargetAtTime(40 + speed * 0.42, t, 0.08)
   }
 
   // ---- battle theme: a 16-bar march in C, eighth notes ("-" rests) ----
