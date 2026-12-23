@@ -134,8 +134,8 @@ export class Renderer {
       if (!here[side]) return drawText(this.ctx, '?', x + 1, y - 6, { ...OUTLINE, color: '#a8c8a0' })
       this.plane(side, x, y, angle, time)
       if (side === you) this.drawYou(x, y, time)
-      // Neighbours stand close: the ones in front carry their names higher.
-      else drawText(this.ctx, SIDE_COLORS[side].name, Math.max(26, Math.min(W - 26, x + 1)), y - (side < 2 ? 24 : 34), { ...OUTLINE, color: SIDE_COLORS[side].light })
+      // Neighbours stand close: the ones in front have their names on the soil below.
+      else drawText(this.ctx, SIDE_COLORS[side].name, Math.max(26, Math.min(W - 26, x + 1)), side < 2 ? y - 24 : GROUND_Y + 11, { ...OUTLINE, color: SIDE_COLORS[side].light })
     })
   }
 
