@@ -40,6 +40,21 @@ describe('solo rivals', () => {
     for (const r of RIVALS) expect(matches(r, null)).toEqual({ won: 0, crashes: 0, unfinished: 0 })
   })
 
+  test('they mind their speed: hardly ever stalled', () => {
+    for (const r of RIVALS) {
+      const game = new Game(() => {}, { scoreToWin: 999 })
+      game.seatBot(r.side, makeBot(r, dice(3)))
+      const player = makeBot({ ...r, side: 0 }, dice(4))
+      game.handle(0, { t: 'start' })
+      let stalled = 0
+      for (let t = 0; t < 60 * 120; t++) {
+        game.step(player(game))
+        if (game.planes[r.side]!.stalled) stalled++
+      }
+      expect(stalled / (60 * 120)).toBeLessThan(0.05)
+    }
+  })
+
   test('each one is harder than the one before', () => {
     const [rookie, veteran, ace] = RIVALS as [Skill, Skill, Skill]
     expect(matches(rookie, veteran).won).toBeGreaterThan(15)

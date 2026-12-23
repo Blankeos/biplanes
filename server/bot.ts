@@ -1,6 +1,6 @@
 // The rivals of the solo game. A bot only gets what a player gets: it sees the planes and moves a stick.
-import { CRASH_Y, BULLET_SPEED, SPEED, TURN_RATE, headingOf, normAngle, wrapDx } from '../shared/physics'
-import { DT, PLAY, TICK_HZ, type Input, type Side } from '../shared/protocol'
+import { CRASH_Y, BULLET_SPEED, TURN_RATE, headingOf, normAngle, wrapDx } from '../shared/physics'
+import { DT, PLAY, TICK_HZ, type Input, type PlaneView, type Side } from '../shared/protocol'
 import type { Bot } from './game'
 
 export interface Skill {
@@ -21,9 +21,17 @@ export const RIVALS: readonly Skill[] = [
   { name: 'ACE', side: 3, react: 0.15, wobble: 0.13, rest: [0.3, 0.9] },
 ]
 
-/** Room it takes to pull out of a dive. */
-const PULL_OUT = SPEED / TURN_RATE + 12
 const RANGE = 120
+/** Below this speed a rival stops climbing and lets the nose down to win some back. */
+const SLOW = 58
+/** Keep this far below the ceiling. */
+const HEADROOM = 14
+
+/** A stick position, unless holding it would stall the plane or press it into the ceiling. */
+function flyTo(me: PlaneView, dx: number, dy: number): number {
+  const cramped = me.y < PLAY.y0 + HEADROOM || me.speed < SLOW
+  return headingOf(dx, cramped && dy < 0.15 ? Math.max(0.15, Math.abs(dx) * 0.2) : dy)
+}
 
 export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
   const between = (lo: number, hi: number) => lo + random() * (hi - lo)
@@ -47,7 +55,8 @@ export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
 
     // Everyone, even a rookie, sees the ground coming.
     const sink = Math.sin(me.angle)
-    if (me.y + PULL_OUT * (0.4 + 0.6 * Math.max(0, sink)) > CRASH_Y) return (input = { a: headingOf(Math.cos(me.angle) < 0 ? -1 : 1, -0.9), f: 0 })
+    const pullOut = me.speed / TURN_RATE + 12
+    if (me.y + pullOut * (0.4 + 0.6 * Math.max(0, sink)) > CRASH_Y) return (input = { a: headingOf(Math.cos(me.angle) < 0 ? -1 : 1, -0.9), f: 0 })
 
     if (--look > 0) return input
     look = Math.round(skill.react * TICK_HZ * between(0.7, 1.3))
@@ -60,17 +69,17 @@ export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
       const d = Math.hypot(wrapDx(me.x, p.x), p.y - me.y)
       if (target && d >= target.d) continue
       const t = Math.min(d, RANGE) / BULLET_SPEED // aim where it will be, not where it is
-      const dx = wrapDx(me.x, p.x) + Math.cos(p.angle) * SPEED * t
-      const dy = p.y - me.y + Math.sin(p.angle) * SPEED * t
+      const dx = wrapDx(me.x, p.x) + Math.cos(p.angle) * p.speed * t
+      const dy = p.y - me.y + Math.sin(p.angle) * p.speed * t
       target = { dx, dy, d }
     }
     if (!target || resting) {
       // Drift back to the middle of the sky.
       const middle = (PLAY.y0 + CRASH_Y) / 2
-      return (input = { a: headingOf(Math.cos(away), Math.sin(away) * 0.5 + (middle - me.y) / 60), f: 0 })
+      return (input = { a: flyTo(me, Math.cos(away), Math.sin(away) * 0.5 + (middle - me.y) / 60), f: 0 })
     }
     const aim = Math.atan2(target.dy, target.dx) + error
     const off = Math.abs(normAngle(aim - me.angle))
-    return (input = { a: headingOf(Math.cos(aim), Math.sin(aim)), f: off < 0.22 && target.d < RANGE ? 1 : 0 })
+    return (input = { a: flyTo(me, Math.cos(aim), Math.sin(aim)), f: off < 0.22 && target.d < RANGE ? 1 : 0 })
   }
 }
