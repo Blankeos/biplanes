@@ -4,7 +4,7 @@ Sprites and background were generated with Codex (`gpt-6.2-sol`) as fake pixel a
 
 - `planes-sheet.png` → `planes-fixed.png` (64x64, four 32x32 biplane cells: red/blue/green/purple) → `client/sprites-planes.png`
 - `pilot-sheet.png` → `pilot-sheet-fixed.png` (64x64, four 32x32 cells: standing, falling, open chute, popped chute) → `client/sprites-pilot.png`
-- `pilot-land.png` → `pilot-land-fixed.png` (64x64, single tiny landed pilot + collapsed chute, 20x9 crop) → `client/sprites-pilot-land.png`
+- `pilot-land.png` → `pilot-land-fixed.png` (64x64, single tiny landed pilot + collapsed chute): no longer used. The pilot on foot, the hangar and the hearts are drawn in `client/art.ts`
 - `hud-planes.png` → `hud-planes-fixed.png` (64x64, four 32x32 cells, trimmed 19x10 HUD icons) → `client/sprites-hud.png`
 - `houses.png` → `houses-fixed.png` (64x64, four 32x32 cells, horizon houses) → `client/sprites-houses.png`
 - `background.png` → `background-fixed.png` (256x192 with baked clouds + windsock flag). `background-noclouds.png` is the base with clouds removed (clouds live in `client/clouds.png` as a transparent layer so they can drift); the windsock flag is also removed there and animated in `client/render.ts`.
