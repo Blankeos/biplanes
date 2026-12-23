@@ -277,11 +277,7 @@ export class Game implements World {
       const p = this.planes[side]!
       if (!p.alive || !crashed(p)) continue
       p.y = Math.min(p.y, CRASH_Y)
-      if (p.empty) {
-        this.down(side, p, null, 0)
-        continue
-      }
-      this.down(side, p, null, this.blunder(side))
+      this.down(side, p, null, p.empty ? 0 : this.blunder(side))
     }
 
     this.bullets = this.bullets.filter((b) => this.phase !== 'play' || !this.strike(b))

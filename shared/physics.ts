@@ -1,7 +1,8 @@
 // How everything moves: planes, bullets and bailed-out pilots, in a sideways-view arena.
-// Planes roll, lift off, and then always fly forward toward the heading you steer. Left/right wrap; the top edge is a
-// ceiling; the ground is solid. The host simulation and every guest's prediction run this same
-// code, so it must stay free of randomness and clocks.
+// Planes roll, lift off, and then always fly forward toward the heading you steer, faster downhill
+// than up. Left/right wrap; the top edge is a ceiling; the ground and the hangar are solid. The host
+// simulation and every guest's prediction run this same code, so it must stay free of randomness
+// and clocks.
 import { GROUND_Y, HEADINGS, NO_INPUT, PLAY, START_HP, WORLD, type BulletView, type Input, type PilotView, type PlaneView, type Side, type World } from './protocol'
 
 /** What the engine settles at in level flight. */
@@ -123,9 +124,9 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
 
   p.x = wrapX(p.x + Math.cos(p.angle) * p.speed * dt)
   p.y += (Math.sin(p.angle) * p.speed + Math.max(0, LIFT - p.speed) * 0.5) * dt
+  if (p.y < AIRBORNE_Y) p.rising = false
   // A hard ceiling: you stay pressed against it, still pointing wherever you were pointing, until
   // the air up there is too thin to hold you.
-  if (p.y < AIRBORNE_Y) p.rising = false
   if (p.y < PLAY.y0) {
     p.y = PLAY.y0
     p.speed = Math.max(0, p.speed - THIN_AIR * dt)
@@ -166,8 +167,8 @@ function bailOut(side: Side, p: PlaneView): PilotView {
 /** How far left or right the stick leans, -1..1. */
 const lean = (input: Input) => (input.a < 0 ? 0 : Math.cos((input.a / HEADINGS) * TAU))
 
-/** At the hangar, or on its roof: a new plane is waiting. */
 const overHangar = (p: PilotView) => Math.abs(wrapDx(HANGAR.x, p.x)) < HANGAR.half + 3
+/** At the hangar, or on its roof: a new plane is waiting. */
 export const isHome = (p: PilotView) => !p.dead && p.y >= HANGAR.top && overHangar(p)
 
 /** Fall, or drift under the chute, or run, wherever the stick leans. */
