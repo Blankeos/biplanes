@@ -1,14 +1,29 @@
 # biplanes
 
-8-bit **2-4 player** biplane dogfight, inspired by Bluetooth Biplanes (Morpheme, 2004). Peer to peer: the host phone's browser runs the Game (PeerJS + WebRTC), vanilla TS client, 256x192 pixel canvas.
+8-bit biplane dogfight for 1-4 phones: vanilla TS, one 256x192 canvas, WebRTC between browsers. README.md has the rules of the game and the file map.
 
-- `bun run dev` serves the client on :5758 (PORT to change), bound to 0.0.0.0 so phones on the same Wi-Fi can open it; the lobby QR points there via `/api/lan`. Bare URL = home screen (HOST GAME generates `?r=CODE` and keeps it in the address bar; JOIN WITH CODE / `?r=CODE` = guest). Navigation is client-side only (history.pushState + popstate in `client/main.ts`; `Net` instances are created/destroyed per room — never use location.href for in-app nav). Lobby/wait/connect/pause/result panels have a HOME button back to the bare URL. PeerJS's free broker only introduces the phones; data flows phone to phone. `PEER_OPTS` in `client/net.ts` intentionally overrides PeerJS's default ICE config to drop its TURN relay fallback (STUN only) — do not add TURN back.
-- Prod is Cloudflare static assets only (no Worker): `scripts/build.sh` bundles `client/index.html` into `dist/`; `bun run deploy`. If wrangler says not logged in, run it with `XDG_CONFIG_HOME=~/.config`.
-- `shared/protocol.ts` is the wire contract (snapshots are packed to bare numbers so they fit one packet; keep them under ~1150 bytes). Up to 4 sides: 0 = host (RED), 1-3 = guests (BLUE/GREEN/PURPLE). `shared/physics.ts` moves everything in fixed 60 Hz ticks: the plane always flies forward, turns toward the wanted heading (256 steps, analog), wraps left/right, bounces off the top edge, and crashes at `CRASH_Y`. It runs on the host AND in every guest's prediction: no randomness, no clocks, and no rounding-sensitive branches in there. Bullets wrap horizontally only.
-- Rules (hits, score, respawn, freeze/resume) live in `server/game.ts`; seats, snapshots and timeouts in `server/hub.ts`. `client/predict.ts` replays unplayed inputs on top of each snapshot. Never blend a plane toward a raw snapshot: that is the past, and it feels like drag.
-- Net changes: run `test/predict.test.ts` (simulated delay, jitter and loss) and a two-browser match.
-- `bun test` covers game rules. `bun run typecheck` before committing.
-- All sound is synthesized with WebAudio (`client/audio.ts`); never add recorded samples.
-- Art: `client/background.png`, `client/clouds.png` (transparent cloud layer), `client/sprites-planes.png`, `client/sprites-pilot.png`, `client/sprites-pilot-land.png`, `client/sprites-hud.png`, `client/sprites-houses.png` are true 1x pixel art generated via Codex + pixel-art-fixer (sources/fixed sheets in `art-src/`, see its README). `client/art.ts` keys out pure magenta (#ff00ff only — never key purple #b800b8) and recolors the red pilot accent per side. `client/render.ts` draws animated clouds, fluttering windsock flag, random horizon houses with chimney smoke, occasional bird flocks, and outlines title text.
-- UI rules: NES-flat colors, pixel font (Press Start 2P for DOM, bitmap font in canvas), terse copy, no scrolling page, no website feel. Portrait puts the 4:3 screen on top and controls/panels below; landscape fills the screen with controls in the corners. Mute sits below the screen in portrait so it never covers the HUD. Host lobby is a side-by-side QR + info/START grid; `qrSize()` scales the QR from viewport height so START and SHARE stay visible without scrolling even on 375x600.
-- For two-browser P2P QA with agent-browser on this Mac, launch both with `--args "--disable-features=WebRtcHideLocalIpsWithMdns"` or ICE stays in `checking`.
+## Run and check
+
+- `bun run dev` serves on :5758 (`PORT` to change) on every interface. `bun test` and `bun run typecheck` before committing.
+- Net or physics changes also need a real two-browser match. With agent-browser or Playwright on this Mac, launch both with `--disable-features=WebRtcHideLocalIpsWithMdns`, or ICE stays in `checking`.
+- `bun run deploy` puts `dist/` on Cloudflare as static files, no Worker. If wrangler says not logged in, run it with `XDG_CONFIG_HOME=~/.config`.
+
+## Simulation and net
+
+- `shared/physics.ts` runs on the host and in every guest's prediction: no randomness, no clocks, and no branch that rounding can flip.
+- `client/predict.ts` replays the inputs the host has not played yet on top of each snapshot. Never blend a plane toward a raw snapshot: that is the past, and it feels like drag.
+- Snapshots are packed to bare numbers so one fits a packet: keep them under ~1150 bytes.
+- `PEER_OPTS` drops PeerJS's TURN relay on purpose. Don't add it back.
+- Side 0 is the host (RED), 1-3 are guests or bots. Only the host runs bots; guests just see their inputs.
+- Navigation is `history.pushState`; what is on show follows from the URL (`currentPlace()`). `fresh()` in `main.ts` holds everything that starts over when it changes.
+
+## Look
+
+- One pixel size. On the canvas: whole pixels, solid colours, no alpha, no gradients. Around it: lengths in `--u` (one 8-bit pixel), hard edges, no radius, no blur. Big text is enlarged with `enlarge()`, not drawn with fatter pixels.
+- The canvas is the show, the menu below it only acts. Don't repeat on one what the other says.
+- One `Menu` object describes each screen (`menuFor()` in `main.ts`); there is no per-screen markup. Keep it under 232x168 units, so it fits a 375x600 phone.
+- One yellow button per screen. Few words, all caps.
+- Sides differ by wing pattern as well as colour: plain, stripes, half, solid (`WING_MARK`).
+- Keep the sky clean: trails only in hard turns, soot only on the last heart. Shake, confetti and vibration respect reduced motion.
+- Sprites are true 1x pixel art on pure magenta (`#ff00ff`, never the purple plane's `#b800b8`); sources in `art-src/`.
+- All sound is synthesized (`client/audio.ts`). No samples.

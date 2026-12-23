@@ -1,54 +1,46 @@
 # BIPLANES
 
-An 8-bit **2-4 player** biplane dogfight that runs in the phone browser. No install, no accounts, no server game state: one phone hosts the match and the other phones join over direct WebRTC data channels. PeerJS's public broker only does the handshake (and Google STUN helps phones find each other); there is no TURN relay and no game server — if the phones can't reach each other directly, they can't play.
+An 8-bit biplane dogfight for the phone browser. Fly solo against three rivals, or put 2 to 4 phones in one sky. No install, no accounts, no game server.
 
-Inspired by **Bluetooth Biplanes** (Morpheme, 2004): top-down flight physics in a sideways-view arena.
+**Play: https://biplanes.carloantonioct.workers.dev**
 
-## Play
+- **SOLO** takes you through the Rookie, the Veteran and the Ace.
+- **HOST GAME** shows a QR code. The others scan it, or tap **JOIN** and type the room code. The host starts.
 
-Open the live URL: tap **HOST GAME** on one phone (RED), then let up to 3 more phones scan the QR, tap SHARE LINK, or open the URL and tap **JOIN WITH CODE** to type the room code (BLUE / GREEN / PURPLE). The host taps **START** once at least 2 pilots are in. Tap the room code to copy it. Every lobby/wait/result screen has a **HOME** button, and during a match the exit button next to mute asks before leaving — navigation is client-side, no page reloads.
+## Rules
 
-- **Fly:** drag anywhere on the left half (or arrows / WASD). The plane always flies forward and turns toward your thumb, in any direction; a full reversal always climbs.
-- **Shoot:** hold anywhere on the right half (or Space / J).
-- **Edges:** planes wrap left/right; the top edge bounces you back down; bullets wrap left/right but stop at the top and ground.
-- **Crash:** flying down into the ground explodes your plane, bails out the pilot and costs you a point (never below 0).
-- **Rules:** 3 hits downs a plane; the pilot bails out and parachutes down to the ground. Shooting a parachuting pilot pops the chute for a bonus point. First to **5 points** wins. Downed planes respawn with a short shield.
-- **Mid-match joins** watch until the next match. Drop out and come back on the same phone and you keep your plane and score. A match freezes when fewer than 2 pilots are left, or when the host switches away from the game, and resumes with a short countdown; the host can also take a frozen or finished match back to the LOBBY.
+- **Fly:** drag on the left half (or arrows / WASD). The plane never stops; it turns toward your thumb.
+- **Fire:** hold the right half (or Space). Esc pauses a solo game, or asks before leaving a match.
+- Three hits down a plane: 1 point. Shooting the parachute too: 1 more. First to **5** wins.
+- Flying into the ground costs a point. The top edge levels you out, the sides wrap around.
+- Dropped out? Come back on the same phone and you keep your plane and score.
 
-Same Wi-Fi is the most reliable path (no NAT in the way); across networks it works only when direct hole-punching succeeds.
+Phones connect directly to each other. The same Wi-Fi always works; across networks it depends on the routers.
 
-## Run it locally
+## Develop
 
 ```sh
 bun install
-bun run dev
-```
-
-It prints a `lan` URL such as `http://192.168.1.20:5758`. Open it on the laptop, then scan the QR with the phones. Same Wi-Fi required.
-
-## Cloudflare (static assets only)
-
-Live: https://biplanes.carloantonioct.workers.dev
-
-```sh
-bun run deploy   # builds the client into dist/ and runs wrangler deploy
-```
-
-## Dev
-
-```sh
-bun test          # rules, seats, and prediction over a simulated bad network
+bun run dev        # prints a LAN address: open that one, so phones on the Wi-Fi can scan the QR
+bun test
 bun run typecheck
+bun run deploy     # static files on Cloudflare
 ```
 
-## How it works
+## How it fits together
 
-- `client/room.ts`: a bare URL creates a 4-letter room code and becomes the host; `?r=CODE` joins it.
-- `shared/physics.ts`: all movement (planes, bullets, pilots) in fixed 60 Hz ticks. The host and every guest run this same code.
-- `server/game.ts`: the rules (hits, scores, respawns, freezing), running in the host's tab. Each guest's inputs are queued and played one per tick; snapshots say which input was played last.
-- `client/predict.ts`: on every snapshot a guest flies the host's world forward through the inputs the host hasn't played yet. Its own plane answers instantly, and rivals are drawn where its shots will really meet them. Corrections fade in over about a tenth of a second.
-- `server/hub.ts`: seats (a phone keeps its seat when it drops), 30 Hz snapshots, and the 2.5 s silence timeout.
-- `client/net.ts`: `HostNet` claims `biplanes-CODE` on the broker, `GuestNet` calls it. Two data channels per guest: a reliable one for joining and events, and one that drops late packets for snapshots and inputs. `PEER_OPTS` drops PeerJS's TURN relay fallback (STUN only).
-- `client/audio.ts`: all sounds and the battle loop are synthesized with WebAudio square/triangle/noise waves. No audio files.
-- `client/render.ts` + `client/art.ts` + `client/font.ts`: 256x192 pixel canvas scaled with `image-rendering: pixelated`, hand-drawn sprite maps (rotated to 32 headings, always pilot side up), parachuting pilots and a 5x7 bitmap font.
-- `client/fx.ts`: big red pixel fireballs, embers, smoke trails (denser in tight turns) and screen flash/shake.
+| | |
+|---|---|
+| `shared/physics.ts` | How everything moves, in fixed 60 Hz ticks. Host and guests run the same code. |
+| `server/game.ts` | The rules. Runs in the host's browser, despite the folder name. |
+| `server/hub.ts` | Seats, 30 snapshots a second, timeouts. |
+| `server/bot.ts` | The solo rivals. They work the same stick and trigger as a player. |
+| `client/net.ts` | Solo, host and guest connections (PeerJS, WebRTC). |
+| `client/predict.ts` | What a guest sees between snapshots: the host's world, flown forward through the guest's own inputs. |
+| `client/main.ts` | Which game we are in, what happens in it, which menu is up. |
+| `client/render.ts`, `fx.ts`, `art.ts`, `font.ts` | The 256x192 screen. |
+| `client/menu.ts`, `chrome.ts`, `style.css` | The menu, keys and controls around it, in the same pixels. |
+
+PeerJS's public broker introduces the phones and Google's STUN server helps them find each other. After that no server is involved, and there is no relay to fall back on.
+
+Inspired by *Bluetooth Biplanes* (Morpheme, 2004). Code, art and sound are original. Type: Press Start 2P (SIL OFL).
