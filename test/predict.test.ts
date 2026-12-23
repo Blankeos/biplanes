@@ -97,6 +97,23 @@ describe('guest prediction', () => {
     expect(r.jump).toBeLessThan(4)
   })
 
+  test('stalls and ceilings agree on both phones too', () => {
+    // Pull straight up until it gives out, catch it, get some speed back, and again.
+    const yoyo: Fly = (side, t, me) => {
+      const low = !!me && me.y > 120
+      return { a: (t + side * 60) % 200 < 100 ? headingOf(side ? -0.1 : 0.1, -1) : headingOf(1, low ? -0.3 : 0.4), f: 0 }
+    }
+    let stalls = 0
+    const r = duel({ delay: 3, jitter: 3, loss: 0.05 }, 1800, (side, t, me) => {
+      if (side && me?.stalled) stalls++
+      return yoyo(side, t, me)
+    })
+    expect(stalls).toBeGreaterThan(30)
+    expect(r.mean).toBeLessThan(1.5)
+    expect(r.worst).toBeLessThan(10)
+    expect(r.jump).toBeLessThan(5)
+  })
+
   test('pulling the trigger answers on the same tick, once per real shot', () => {
     const r = duel({ delay: 6, jitter: 0, loss: 0 }, 300, (side, t, me) => ({ ...weave(side, t, me), f: side === 1 && t >= 100 && t < 160 ? 1 : 0 }))
     expect(r.shots[0]).toBe(100)
