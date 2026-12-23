@@ -67,7 +67,7 @@ export interface TextOpts {
 
 type Bits = boolean[][]
 
-function glyph(ch: string): Bits {
+export function glyph(ch: string): Bits {
   const hex = GLYPHS[ch] ?? '0'.repeat(16)
   return Array.from({ length: 8 }, (_, y) => {
     const row = parseInt(hex.slice(y * 2, y * 2 + 2), 16)
