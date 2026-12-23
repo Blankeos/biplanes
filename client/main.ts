@@ -408,6 +408,20 @@ function makeSound(world: World | null) {
   sfx.engine(on && !!mine?.alive, mine ? Math.sin(mine.angle) : 0)
 }
 
+/** What the eject key does right now, and whether it had better be soon. */
+function showEject(world: World) {
+  const p = world.planes[at.you]!
+  const out = world.pilots.find((o) => o.side === at.you)
+  const falling = !!out && !out.chute && !out.popped && !out.landed
+  const key = $('eject')
+  key.classList.toggle('off', !falling && (!p.alive || p.empty || p.rolling))
+  key.classList.toggle('urgent', falling || (p.alive && !p.empty && p.hp === 1))
+  const label = (touch.matches ? '' : 'E: ') + (falling ? 'CHUTE' : 'EJECT')
+  if (key.dataset.label === label) return
+  key.dataset.label = label
+  key.innerHTML = ICONS.chute + label
+}
+
 let last = performance.now()
 function frame(now: number) {
   const dt = Math.min(0.25, Math.max(0, (now - last) / 1000))
@@ -428,6 +442,7 @@ function frame(now: number) {
   const playing = inMatch && !s!.paused && s!.planes[at.you]!.active
   if (document.body.classList.contains('playing') !== playing) controls.reset()
   document.body.classList.toggle('playing', playing)
+  if (playing) showEject(world)
   document.body.classList.toggle('inmatch', inMatch)
   requestAnimationFrame(frame)
 }

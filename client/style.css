@@ -136,7 +136,8 @@ button {
     linear-gradient(var(--white) 0 0) 0 100% / 25% 50% no-repeat;
 }
 .btn:active,
-.key:active {
+.key:active,
+.key.active {
   top: calc(3 * var(--u));
   box-shadow:
     0 calc(-1 * var(--u)) var(--ink),
@@ -306,6 +307,39 @@ body:not(.inmatch) #leave,
   display: none;
 }
 
+/* ---- eject: far from both thumbs, quiet until the plane burns ---- */
+#eject {
+  position: absolute;
+  top: calc(var(--top) + var(--screen-h) + 8 * var(--u));
+  left: calc(8 * var(--u) + var(--left));
+  display: none;
+  grid-auto-flow: column;
+  align-items: center;
+  gap: calc(4 * var(--u));
+  width: auto;
+  padding: 0 calc(6 * var(--u)) calc(4 * var(--u));
+  touch-action: none;
+}
+.playing:not(.menu-open) #eject {
+  display: grid;
+}
+#eject.off {
+  color: #8c7884;
+}
+#eject.urgent {
+  --face: #fcc800;
+  --lit: #fcf0a0;
+  --shine: #fce468;
+  --lip: #a86800;
+  color: var(--ink);
+  animation: urgent 0.5s steps(1) infinite;
+}
+@keyframes urgent {
+  50% {
+    --face: #fcf0a0;
+  }
+}
+
 /* ---- stick and trigger: each thumb owns half of the space, the drawings only show where to aim ---- */
 #controls {
   position: absolute;
@@ -372,6 +406,9 @@ body:not(.inmatch) #leave,
   #corner {
     top: calc(8 * var(--u) + var(--top));
   }
+  #eject {
+    top: calc(8 * var(--u) + var(--top));
+  }
   #controls {
     inset: 0 var(--right) 0 var(--left);
   }
@@ -424,6 +461,9 @@ body:not(.inmatch) #leave,
 }
 
 @media (prefers-reduced-motion: reduce) {
+  #eject.urgent {
+    animation: none;
+  }
   .busy::after {
     animation: none;
   }

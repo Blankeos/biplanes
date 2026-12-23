@@ -1,5 +1,5 @@
 // One thumb steers, the other fires. The left half of the control area is the stick and the right
-// half is the trigger, so nobody has to look down to find them. Keyboard (arrows/WASD, space, E) too.
+// half is the trigger, so nobody has to look down to find them. EJECT is out of the way on purpose. Keyboard (arrows/WASD, space, E) too.
 import { NO_INPUT, type Input } from '../shared/protocol'
 import { headingOf } from '../shared/physics'
 
@@ -29,13 +29,15 @@ export class Controls {
   private fired = false
   private stick = -1
   private trigger = false
+  private eject = false
   private keys = new Set<string>()
   private lift: (() => void)[] = []
 
   constructor() {
     const $ = (id: string) => document.getElementById(id)!
     this.attachStick($('zone-fly'), $('pad'), $('knob'))
-    this.attachTrigger($('zone-fire'), $('fire'))
+    this.attachButton($('zone-fire'), $('fire'), (down) => (this.trigger = down))
+    this.attachButton($('eject'), $('eject'), (down) => (this.eject = down))
     addEventListener('keydown', (e: KeyboardEvent) => {
       if (!(e.code in STEER || FIRE.has(e.code) || e.code === EJECT) || typing() || e.metaKey || e.ctrlKey || e.altKey) return
       // Space must still press a focused button while a panel is up.
@@ -62,7 +64,7 @@ export class Controls {
     const a = this.stick >= 0 ? this.stick : dx || dy ? headingOf(dx, dy) : NO_INPUT.a
     this.steered ||= a >= 0
     this.fired ||= fire
-    return { a, f: fire ? 1 : 0, e: this.keys.has(EJECT) ? 1 : 0 }
+    return { a, f: fire ? 1 : 0, e: this.eject || this.keys.has(EJECT) ? 1 : 0 }
   }
 
   /** Let go of everything. */
@@ -140,16 +142,11 @@ export class Controls {
     })
   }
 
-  private attachTrigger(zone: HTMLElement, fire: HTMLElement) {
-    this.track(zone, {
-      down: () => {
-        this.trigger = true
-        fire.classList.add('active')
-      },
-      up: () => {
-        this.trigger = false
-        fire.classList.remove('active')
-      },
-    })
+  private attachButton(zone: HTMLElement, face: HTMLElement, set: (down: boolean) => void) {
+    const press = (down: boolean) => {
+      set(down)
+      face.classList.toggle('active', down)
+    }
+    this.track(zone, { down: () => press(true), up: () => press(false) })
   }
 }
