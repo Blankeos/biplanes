@@ -173,7 +173,25 @@ export class Renderer {
     const facing = Math.cos(p.angle)
     if (Math.abs(facing) > 0.15) this.flipped[side] = facing < 0
     for (const x of wrapped(p.x)) this.plane(side, x, p.y, p.angle, time, fx.isStruck(side), this.flipped[side])
-    if (side === you && (view.phase === 'count' || p.invuln > 0)) this.drawYou(p.x, p.y, time)
+    if (side !== you) return
+    if (view.phase === 'count' || p.invuln > 0) this.drawYou(p.x, p.y, time)
+    if (p.rolling) this.drawTakeoff(p, time)
+  }
+
+  /** Chevrons running up the way out: pull up here. */
+  private drawTakeoff(p: PlaneView, time: number) {
+    const way = Math.cos(p.angle) < 0 ? -1 : 1
+    for (let k = 0; k < 3; k++) {
+      const x = Math.round(p.x) + way * (26 + k * 9)
+      const y = Math.round(p.y) - 6 - k * 8
+      const lit = Math.floor(time * 6) % 4 === k
+      for (const [color, grow] of [[PAL.ink, 1], [lit ? PAL.white : PAL.yellow, 0]] as const) {
+        this.ctx.fillStyle = color
+        // A corner pointing up and along: two arms of a square.
+        this.ctx.fillRect(x - (way > 0 ? 4 : 0) - grow, y - grow, 5 + grow * 2, 2 + grow * 2)
+        this.ctx.fillRect(x - (way > 0 ? 1 : 0) - grow, y - grow, 2 + grow * 2, 6 + grow * 2)
+      }
+    }
   }
 
   private drawBullets(view: MatchView) {
