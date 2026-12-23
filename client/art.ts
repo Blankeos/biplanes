@@ -1,5 +1,6 @@
 // Sprites: pixel art sheets keyed from magenta, then recoloured and marked per side at startup.
-import { SIDES, type PilotView, type Side } from '../shared/protocol'
+import { HANGAR } from '../shared/physics'
+import { GROUND_Y, SIDES, type PilotView, type Side } from '../shared/protocol'
 import backgroundUrl from './background.png'
 import cloudsUrl from './clouds.png'
 import housesUrl from './sprites-houses.png'
@@ -101,10 +102,33 @@ function airfield(painting: HTMLImageElement): Sprite {
   return c
 }
 
+/** An arched steel hangar with the lights on, exactly as big as the one planes crash into. */
+function buildHangar(): Sprite {
+  const w = HANGAR.half * 2
+  const h = GROUND_Y - HANGAR.top
+  const [c, ctx] = sheet(w, h)
+  const arch = (y: number, r: number) => Math.round(Math.sqrt(Math.max(0, 1 - ((10 - Math.min(10, y)) / 10.5) ** 2)) * r)
+  const row = (y: number, half: number, color: string) => {
+    ctx.fillStyle = color
+    ctx.fillRect(w / 2 - half, y, half * 2, 1)
+  }
+  for (let y = 0; y < h; y++) row(y, y ? arch(y, w / 2) : 5, PAL.ink)
+  for (let y = 1; y < h; y++) row(y, arch(y, w / 2) - 1, y < 3 ? '#fce0a8' : y < 5 ? PAL.amber : '#d87028')
+  for (let y = 7; y < h; y++) row(y, Math.min(9, arch(y - 5, 10)), PAL.ink)
+  for (let y = 9; y < h; y++) row(y, 8, y < 11 ? '#584838' : '#382c30')
+  // A lamp, and the light it throws on the floor.
+  ctx.fillStyle = PAL.yellow
+  ctx.fillRect(w / 2 - 1, 9, 2, 2)
+  row(h - 2, 4, '#a87800')
+  row(h - 1, 6, PAL.yellow)
+  return c
+}
+
 function build([background, clouds, houses, hud, land, pilot, planes]: HTMLImageElement[]) {
   const perSide = <T>(make: (side: Side, sx: number, sy: number) => T) => SIDES.map((s) => make(s, (s % 2) * 32, s >= 2 ? 32 : 0))
   return {
     background: airfield(background!),
+    hangar: buildHangar(),
     clouds: clouds!,
     // Dimmed to the green of the hills: far away, and nothing to fly around.
     houses: HOUSES.map(([x, y, w, h]) => cut(houses!, x, y, w, h, (px) => rgb('#286c44').forEach((c, i) => (px[i] = Math.round(px[i]! * 0.4 + c * 0.6))))),

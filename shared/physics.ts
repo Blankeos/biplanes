@@ -27,6 +27,8 @@ export const BULLET_LIFE = 1.7
 export const FIRE_COOLDOWN = 0.2
 /** The plane's body touches the ground here: flying into it is a crash. */
 export const CRASH_Y = GROUND_Y - 6
+/** The hangar in the middle of the field. It stops planes and bullets alike. */
+export const HANGAR = { x: WORLD.w / 2, half: 14, top: GROUND_Y - 20 } as const
 
 /** A plane is a capsule along its fuselage, matching the sprite: 26 px nose to tail, 14 px wing to wheels. */
 export const HULL_HALF = 6
@@ -106,12 +108,26 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   }
 }
 
-/** Move a bullet; false once it is spent (too old, or past the top or the ground). */
+/** Has the plane flown into the ground or the hangar? Only the host may call it a crash. */
+export function crashed(p: PlaneView): boolean {
+  if (p.y >= CRASH_Y) return true
+  if (p.y < HANGAR.top - HULL_HALF - HULL_R) return false
+  // Nose, middle and tail, a bit slimmer than for bullets: a near miss should feel like one.
+  return [-HULL_HALF, 0, HULL_HALF].some((along) => {
+    const dx = Math.abs(wrapDx(HANGAR.x, p.x + Math.cos(p.angle) * along)) - HANGAR.half
+    const dy = HANGAR.top - (p.y + Math.sin(p.angle) * along)
+    return Math.hypot(Math.max(0, dx), Math.max(0, dy)) < HULL_R - 2
+  })
+}
+
+const inHangar = (x: number, y: number) => y > HANGAR.top && Math.abs(wrapDx(HANGAR.x, x)) < HANGAR.half
+
+/** Move a bullet; false once it is spent (too old, past the top, or into the ground or the hangar). */
 export function stepBullet(b: BulletView, dt: number): boolean {
   b.x = wrapX(b.x + Math.cos(b.angle) * BULLET_SPEED * dt)
   b.y += Math.sin(b.angle) * BULLET_SPEED * dt
   b.life -= dt
-  return b.life > 0 && b.y >= PLAY.y0 - 4 && b.y < GROUND_Y - 1
+  return b.life > 0 && b.y >= PLAY.y0 - 4 && b.y < GROUND_Y - 1 && !inHangar(b.x, b.y)
 }
 
 /** Fall, open the chute, sway down, land; false once the landed pilot has left. */
@@ -149,7 +165,7 @@ export function stepWorld(w: World, inputs: readonly Input[], dt: number, onShot
     const side = i as Side
     const input = inputs[side]!
     stepPlane(p, input, dt)
-    if (!input.f || p.fire > 1e-6 || p.y >= CRASH_Y) return
+    if (!input.f || p.fire > 1e-6 || crashed(p)) return
     p.fire = FIRE_COOLDOWN
     onShot(side, { x: wrapX(p.x + Math.cos(p.angle) * 15), y: p.y + Math.sin(p.angle) * 15, angle: p.angle, side, life: BULLET_LIFE })
   })

@@ -1,6 +1,6 @@
 // Draws the 256x192 screen. Everything lands on whole pixels in solid colours; CSS scales it up.
 import { GROUND_Y, SIDES, WORLD, type PlaneView, type Side, type Snapshot, type World } from '../shared/protocol'
-import { SPAWNS } from '../shared/physics'
+import { HANGAR, SPAWNS } from '../shared/physics'
 import { PAL, SIDE_COLORS, art, drawPilot, drawPlane } from './art'
 import { drawText } from './font'
 import type { Fx } from './fx'
@@ -93,6 +93,7 @@ export class Renderer {
         ctx.fillRect(Math.round(x + house.width - 6 + Math.sin(age * 6) * 2 + age * 3), Math.round(top - 2 - age * 11), size, size)
       }
     }
+    ctx.drawImage(art.hangar, HANGAR.x - HANGAR.half, HANGAR.top)
   }
 
   /** A flock crosses every half minute or so. */

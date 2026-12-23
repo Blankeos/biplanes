@@ -15,7 +15,7 @@ import {
   type Snapshot,
   type World,
 } from '../shared/protocol'
-import { CRASH_Y, SPAWNS, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
+import { CRASH_Y, SPAWNS, crashed, hitsPilot, hitsPlane, makePlane, stepPilot, stepWorld } from '../shared/physics'
 
 export const DEFAULTS = {
   countTime: 2,
@@ -251,8 +251,8 @@ export class Game implements World {
 
     for (const side of SIDES) {
       const p = this.planes[side]!
-      if (!p.alive || p.y < CRASH_Y) continue
-      p.y = CRASH_Y
+      if (!p.alive || !crashed(p)) continue
+      p.y = Math.min(p.y, CRASH_Y)
       const lost = Math.min(1, this.scores[side]!)
       this.scores[side]! -= lost
       this.down(side, p, null, -lost)

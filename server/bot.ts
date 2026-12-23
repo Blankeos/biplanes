@@ -1,5 +1,5 @@
 // The rivals of the solo game. A bot only gets what a player gets: it sees the planes and moves a stick.
-import { CRASH_Y, BULLET_SPEED, TURN_RATE, headingOf, normAngle, wrapDx } from '../shared/physics'
+import { CRASH_Y, BULLET_SPEED, HANGAR, TURN_RATE, headingOf, normAngle, wrapDx } from '../shared/physics'
 import { DT, PLAY, TICK_HZ, type Input, type PlaneView, type Side } from '../shared/protocol'
 import type { Bot } from './game'
 
@@ -27,6 +27,15 @@ const SLOW = 58
 /** Keep this far below the ceiling. */
 const HEADROOM = 14
 
+/** How low the plane can go where it is heading. */
+function floorAhead(me: PlaneView): number {
+  const ahead = Math.cos(me.angle)
+  const past = wrapDx(HANGAR.x, me.x) * Math.sign(ahead) // negative while it is still ahead
+  // In a steep dive it could come out on either side.
+  const behind = Math.abs(ahead) < 0.6 ? 40 : 16
+  return past > -HANGAR.half - 50 && past < HANGAR.half + behind ? HANGAR.top - 8 : CRASH_Y
+}
+
 /** A stick position, unless holding it would stall the plane or press it into the ceiling. */
 function flyTo(me: PlaneView, dx: number, dy: number): number {
   const cramped = me.y < PLAY.y0 + HEADROOM || me.speed < SLOW
@@ -53,10 +62,10 @@ export function makeBot(skill: Skill, random: () => number = Math.random): Bot {
       away = between(-0.5, 0.5) + (random() < 0.5 ? 0 : Math.PI)
     }
 
-    // Everyone, even a rookie, sees the ground coming.
+    // Everyone, even a rookie, sees the ground coming, and the hangar on it.
     const sink = Math.sin(me.angle)
     const pullOut = me.speed / TURN_RATE + 12
-    if (me.y + pullOut * (0.4 + 0.6 * Math.max(0, sink)) > CRASH_Y) return (input = { a: headingOf(Math.cos(me.angle) < 0 ? -1 : 1, -0.9), f: 0 })
+    if (me.y + pullOut * (0.4 + 0.6 * Math.max(0, sink)) > floorAhead(me)) return (input = { a: headingOf(Math.cos(me.angle) < 0 ? -1 : 1, -0.9), f: 0 })
 
     if (--look > 0) return input
     look = Math.round(skill.react * TICK_HZ * between(0.7, 1.3))

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Game, type GameOptions } from '../server/game'
 import { DT, GROUND_Y, NO_INPUT, PLAY, SIDES, WORLD, type Input, type ServerEvent, type Side } from '../shared/protocol'
-import { CRASH_Y, MAX_SPEED, SPAWNS, SPEED, headingOf, hitsPlane, makePlane, stepPlane, wrapDx, wrapX } from '../shared/physics'
+import { CRASH_Y, HANGAR, MAX_SPEED, SPAWNS, SPEED, crashed, headingOf, hitsPlane, makePlane, stepPlane, wrapDx, wrapX } from '../shared/physics'
 
 const UP = headingOf(0, -1)
 const RIGHT = headingOf(1, 0)
@@ -281,6 +281,41 @@ describe('flight', () => {
       stepFor(r, r.game.opts.respawnTime + 0.05)
       expect(r.game.planes[0]!.alive).toBe(true)
     }
+  })
+})
+
+describe('the hangar', () => {
+  test('flying into it is a crash, from either side or from above', () => {
+    for (const [x, y, angle] of [
+      [HANGAR.x - 40, HANGAR.top + 5, 0],
+      [HANGAR.x + 40, HANGAR.top + 5, Math.PI],
+      [HANGAR.x, HANGAR.top - 25, Math.PI / 2],
+    ] as const) {
+      const r = rig()
+      begin(r)
+      r.game.scores[0] = 1
+      const p = place(r, 0, x, y, angle)
+      stepFor(r, 0.6)
+      expect(p.alive).toBe(false)
+      expect(p.y).toBeLessThan(CRASH_Y)
+      expect(r.game.scores[0]).toBe(0)
+    }
+  })
+
+  test('there is room to pass over it', () => {
+    const p = { ...makePlane(0, true), y: HANGAR.top - 8, angle: 0 }
+    for (p.x = HANGAR.x - 40; p.x < HANGAR.x + 40; p.x++) expect(crashed(p)).toBe(false)
+  })
+
+  test('it stops bullets', () => {
+    const r = rig()
+    begin(r)
+    place(r, 0, HANGAR.x - 45, HANGAR.top + 6, 0)
+    input(r, 0, { f: 1 })
+    r.step()
+    input(r, 0, { a: UP })
+    stepFor(r, 0.3)
+    expect(r.game.bullets.length).toBe(0)
   })
 })
 

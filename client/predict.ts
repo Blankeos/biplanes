@@ -5,7 +5,7 @@
 // not played yet, using the very same physics. The result is the world as it will be when our next
 // input lands: our plane answers instantly, and rivals and bullets are drawn where our shots will
 // actually meet them. When a rival changed course in the meantime, the correction is blended in.
-import { CRASH_Y, hitsPlane, normAngle, stepWorld, wrapDx, wrapX } from '../shared/physics'
+import { CRASH_Y, crashed, hitsPlane, normAngle, stepWorld, wrapDx, wrapX } from '../shared/physics'
 import { DT, NO_INPUT, SIDES, type BulletView, type ClientMsg, type Input, type Side, type Snapshot, type World } from '../shared/protocol'
 
 /** Stop guessing once the host has been quiet for this many ticks: freeze rather than fly off. */
@@ -111,8 +111,8 @@ export class Predictor {
     const w = this.world!
     if (!this.flying) return
     this.inputs[this.side] = own
-    // A plane that touched the ground waits there for the host's explosion.
-    const down = w.planes.map((p) => (p.y >= CRASH_Y ? { ...p } : null))
+    // A plane that hit something waits there for the host's explosion.
+    const down = w.planes.map((p) => (crashed(p) ? { ...p } : null))
     stepWorld(w, this.inputs, DT, (side, b) => {
       w.bullets.push({ ...b, id: this.shotId-- })
       if (live && side === this.side) this.onShot(b)
