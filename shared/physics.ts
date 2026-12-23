@@ -11,6 +11,13 @@ export const MAX_SPEED = 130
 const THRUST = 0.5
 /** What a vertical climb costs and a vertical dive gains, px/s per second. */
 const GRAVITY = 42
+/** Slower than this the wings carry less and less, and the plane sinks. */
+const LIFT = 60
+/** Too slow to fly at all: the nose drops until diving has won back enough speed. */
+export const STALL = 45
+export const RECOVERED = 62
+/** How fast a stalled nose falls, radians per second. */
+const DROOP = 3.2
 export const TURN_RATE = 4.8 // radians per second
 
 export const BULLET_SPEED = 230
@@ -61,14 +68,19 @@ export function headingOf(dx: number, dy: number): number {
 
 export function makePlane(side: Side, active: boolean): PlaneView {
   const sp = SPAWNS[side]
-  return { x: sp.x, y: sp.y, angle: sp.angle, speed: SPEED, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
+  return { x: sp.x, y: sp.y, angle: sp.angle, speed: SPEED, stalled: false, hp: active ? START_HP : 0, alive: active, active, respawn: 0, invuln: 0, fire: 0 }
 }
 
 export function stepPlane(p: PlaneView, input: Input, dt: number) {
   p.fire = Math.max(0, p.fire - dt)
   p.invuln = Math.max(0, p.invuln - dt)
 
-  if (input.a >= 0) {
+  if (p.stalled) {
+    // Nobody is steering. Straight up falls over to the right; the margin keeps rounding from deciding.
+    const down = Math.cos(p.angle) > -0.01 ? 1 : -1
+    const left = Math.abs(normAngle(Math.PI / 2 - p.angle))
+    p.angle = normAngle(p.angle + down * Math.min(DROOP * dt, left))
+  } else if (input.a >= 0) {
     const diff = normAngle((input.a / HEADINGS) * TAU - p.angle)
     const max = TURN_RATE * dt
     // A full reversal is a coin flip between two turns; always take the one that climbs, away
@@ -80,9 +92,10 @@ export function stepPlane(p: PlaneView, input: Input, dt: number) {
   // Height is speed: climbing spends it, diving earns it, and the engine evens it out.
   const pull = THRUST * (SPEED - p.speed) + GRAVITY * Math.sin(p.angle)
   p.speed = Math.max(0, Math.min(MAX_SPEED, p.speed + pull * dt))
+  p.stalled = p.speed < (p.stalled ? RECOVERED : STALL)
 
   p.x = wrapX(p.x + Math.cos(p.angle) * p.speed * dt)
-  p.y += Math.sin(p.angle) * p.speed * dt
+  p.y += (Math.sin(p.angle) * p.speed + Math.max(0, LIFT - p.speed) * 0.5) * dt
   // A hard ceiling: you stay pressed against it, still pointing wherever you were pointing.
   p.y = Math.max(PLAY.y0, p.y)
 }

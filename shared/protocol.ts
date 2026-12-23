@@ -35,6 +35,7 @@ export interface PlaneView {
   y: number
   angle: number // radians; 0 = right, positive = clockwise on screen
   speed: number // px per second along the nose
+  stalled: boolean // too slow to fly: the nose falls and the stick does nothing
   hp: number
   alive: boolean
   active: boolean // playing in the current match
@@ -157,7 +158,7 @@ export function packSnapshot(s: Snapshot): PackedSnapshot {
     bits(s.connected),
     s.inputs.flatMap((i) => [i.a, i.f]),
     s.acks,
-    s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), r2(p.speed), p.hp, bits([p.alive, p.active]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
+    s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), r2(p.speed), p.hp, bits([p.alive, p.active, p.stalled]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
     s.bullets.map((b) => [b.id, r2(b.x), r2(b.y), r4(b.angle), b.side, r2(b.life)]),
     s.pilots.map((p) => [p.id, p.side, r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), bits([p.chute, p.popped, p.landed]), r2(p.age)]),
   ]
@@ -186,6 +187,7 @@ export function unpackSnapshot(p: PackedSnapshot): Snapshot {
       hp: hp!,
       alive: bit(f!, 0),
       active: bit(f!, 1),
+      stalled: bit(f!, 2),
       respawn: respawn!,
       invuln: invuln!,
       fire: fire!,

@@ -199,6 +199,35 @@ describe('flight', () => {
     expect(after(0, 8, dive)).toBeCloseTo(SPEED, 0)
   })
 
+  test('climbing too steeply for too long stalls: the nose drops, the stick is dead, and diving saves you', () => {
+    for (const angle of [-Math.PI / 2, -1.2, -1.9]) {
+      const p = { ...makePlane(0, true), y: 150, angle }
+      const pull = { a: headingOf(Math.cos(angle), Math.sin(angle)), f: 0 } as const
+      let t = 0
+      for (; !p.stalled && t < 3; t += DT) stepPlane(p, pull, DT)
+      expect(p.stalled).toBe(true)
+      expect(t).toBeGreaterThan(0.8)
+      const top = p.y
+      for (t = 0; p.stalled && t < 3; t += DT) stepPlane(p, pull, DT)
+      expect(p.stalled).toBe(false)
+      expect(Math.sin(p.angle)).toBeGreaterThan(0.5)
+      expect(p.y - top).toBeGreaterThan(8)
+      expect(p.y - top).toBeLessThan(60)
+    }
+  })
+
+  test('a gentle climb can go on for ever', () => {
+    const p = { ...makePlane(0, true), y: 150, angle: -0.35 }
+    for (let t = 0; t < 5; t += DT) stepPlane(p, NO_INPUT, DT)
+    expect(p.stalled).toBe(false)
+  })
+
+  test('a slow plane sinks', () => {
+    const p = { ...makePlane(0, true), y: 100, angle: 0, speed: 48 }
+    stepPlane(p, NO_INPUT, DT)
+    expect(p.y).toBeGreaterThan(100)
+  })
+
   test('the top edge is a ceiling: no bounce, no wrap, no help with the steering', () => {
     for (const angle of [-Math.PI / 2, -Math.PI / 4, (-3 * Math.PI) / 4]) {
       const r = rig()

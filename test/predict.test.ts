@@ -141,7 +141,7 @@ test('a snapshot survives the wire and a busy one still fits in a network packet
   const s: Snapshot = {
     ...game.snapshot(),
     tick: 36_000,
-    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, speed: 84.25, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
+    planes: SIDES.map(() => ({ x: 12.5, y: 99.25, angle: -1.2345, speed: 84.25, stalled: true, hp: 3, alive: true, active: true, respawn: 0, invuln: 1.2, fire: 0.1833 })),
     phase: 'play',
     away: true,
     winner: 2,
