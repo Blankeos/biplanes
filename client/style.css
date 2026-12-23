@@ -129,7 +129,7 @@ button:focus-visible {
   border: 2px solid rgba(252, 252, 252, 0.5);
   border-radius: 8px;
 }
-body.inmatch #leave {
+body.inmatch:not(.overlay-on) #leave {
   display: flex;
 }
 .leave-hint {
@@ -399,9 +399,6 @@ body.inmatch #leave {
   min-height: 29px;
   margin-top: 10px;
 }
-#result-home {
-  margin-top: 10px;
-}
 
 /* ---- host lobby: QR + room info, primary START, then equal secondary buttons ---- */
 .panel-lobby {
@@ -510,7 +507,7 @@ body.overlay-on #controls {
 
 .tip {
   position: absolute;
-  top: 9%;
+  top: max(9%, 68px);
   left: 0;
   right: 0;
   text-align: center;
@@ -520,9 +517,25 @@ body.overlay-on #controls {
   pointer-events: none;
 }
 
+/* Each thumb owns half of the control area; the drawn pad and button only show where to aim. */
+.zone {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 50%;
+  touch-action: none;
+  pointer-events: auto;
+}
+.zone-fly {
+  left: 0;
+}
+.zone-fire {
+  right: 0;
+}
+
 .pad {
   position: absolute;
-  left: 7%;
+  left: 14%;
   bottom: 12%;
   width: min(36vw, 156px);
   aspect-ratio: 1;
@@ -530,8 +543,6 @@ body.overlay-on #controls {
   background: rgba(252, 252, 252, 0.07);
   border: 3px solid rgba(252, 252, 252, 0.28);
   box-shadow: inset 0 0 0 3px rgba(0, 0, 0, 0.35);
-  touch-action: none;
-  pointer-events: auto;
 }
 .pad.active {
   border-color: rgba(252, 252, 252, 0.6);
@@ -589,8 +600,11 @@ body.overlay-on #controls {
 
 .fire {
   position: absolute;
-  right: 8%;
+  right: 16%;
   bottom: 14%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: min(28vw, 120px);
   aspect-ratio: 1;
   border-radius: 50%;
@@ -604,8 +618,6 @@ body.overlay-on #controls {
   font-size: clamp(9px, 2.5vw, 12px);
   letter-spacing: 1px;
   text-shadow: 2px 2px 0 #101018;
-  touch-action: none;
-  pointer-events: auto;
 }
 .fire.active {
   transform: translateY(4px);
@@ -769,7 +781,7 @@ body.overlay-on #controls {
       'kicker kicker'
       'qr wait'
       'qr code'
-      'qr home';
+      'qr actions';
     column-gap: 12px;
     row-gap: 4px;
     align-items: center;
@@ -792,9 +804,10 @@ body.overlay-on #controls {
     grid-area: code;
     margin: 0;
   }
-  #panel-pause .home-btn {
-    grid-area: home;
+  #panel-pause .btn-row {
+    grid-area: actions;
     margin: 0;
+    width: 100%;
     align-self: start;
   }
   .lobby-info .players {

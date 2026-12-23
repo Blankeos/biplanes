@@ -26,15 +26,19 @@
       </div>
 
       <div id="controls">
-        <div class="tip">FLY: LEFT PAD · SHOOT: FIRE</div>
-        <div id="pad" class="pad" aria-label="direction pad">
-          <span class="arr up"></span>
-          <span class="arr down"></span>
-          <span class="arr left"></span>
-          <span class="arr right"></span>
-          <div id="knob" class="knob"></div>
+        <div class="tip">DRAG TO STEER · HOLD TO FIRE</div>
+        <div id="zone-fly" class="zone zone-fly">
+          <div id="pad" class="pad">
+            <span class="arr up"></span>
+            <span class="arr down"></span>
+            <span class="arr left"></span>
+            <span class="arr right"></span>
+            <div id="knob" class="knob"></div>
+          </div>
         </div>
-        <button id="fire" class="fire" type="button">FIRE</button>
+        <div id="zone-fire" class="zone zone-fire">
+          <div id="fire" class="fire">FIRE</div>
+        </div>
       </div>
 
       <div id="overlay">
@@ -92,13 +96,13 @@
           <div class="kicker">WAITING FOR HOST</div>
           <div id="wait-color" class="big win">YOU ARE BLUE</div>
           <div class="players" id="wait-players"></div>
-          <div class="waiting blink">HOST WILL START THE DOGFIGHT...</div>
-          <div class="hint">FLY WITH THE PAD · HOLD FIRE TO SHOOT</div>
+          <div class="waiting blink">HOST STARTS THE MATCH...</div>
+          <div class="hint">DRAG LEFT TO STEER · HOLD RIGHT TO FIRE</div>
           <button id="wait-home" class="btn btn-small home-btn" type="button">HOME</button>
         </div>
 
         <div id="panel-connect" class="panel" hidden>
-          <div class="kicker">JOINING ROOM</div>
+          <div id="connect-title" class="kicker">JOINING ROOM</div>
           <div id="join-code" class="code"></div>
           <div id="join-status" class="blink waiting" aria-live="polite">CONNECTING...</div>
           <div id="join-hint" class="hint"></div>
@@ -110,7 +114,10 @@
           <div id="result-score" class="scores"></div>
           <div id="result-note" class="hint"></div>
           <button id="rematch" class="btn btn-wide" type="button">REMATCH</button>
-          <button id="result-home" class="btn btn-small btn-wide" type="button">HOME</button>
+          <div class="btn-row">
+            <button id="result-lobby" class="btn btn-small" type="button">LOBBY</button>
+            <button id="result-home" class="btn btn-small" type="button">HOME</button>
+          </div>
         </div>
 
         <div id="panel-leave" class="panel" hidden>
@@ -127,7 +134,10 @@
           <div class="blink waiting">WAITING FOR RECONNECT...</div>
           <div class="qr-wrap small"><canvas id="qr2"></canvas></div>
           <div class="code-row"><span class="label">ROOM</span><span id="code2" class="code"></span></div>
-          <button id="pause-home" class="btn btn-small home-btn" type="button">HOME</button>
+          <div class="btn-row">
+            <button id="pause-lobby" class="btn btn-small" type="button">LOBBY</button>
+            <button id="pause-home" class="btn btn-small" type="button">HOME</button>
+          </div>
         </div>
       </div>
     </div>

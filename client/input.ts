@@ -1,203 +1,146 @@
-// One thumb on the d-pad, the other on FIRE. Keyboard (arrows/WASD + space) works on a laptop too.
+// One thumb steers, the other fires. The left half of the control area is the stick and the right
+// half is the trigger, so nobody has to look down to find them. Keyboard (arrows/WASD + space) too.
 import { NO_INPUT, type Input } from '../shared/protocol'
+import { headingOf } from '../shared/physics'
 
-type Key = 'l' | 'r' | 'u' | 'd' | 'f'
-const EMPTY: Record<Key, boolean> = { l: false, r: false, u: false, d: false, f: false }
+const STEER: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  KeyA: [-1, 0],
+  ArrowRight: [1, 0],
+  KeyD: [1, 0],
+  ArrowUp: [0, -1],
+  KeyW: [0, -1],
+  ArrowDown: [0, 1],
+  KeyS: [0, 1],
+}
+const FIRE = new Set(['Space', 'KeyJ', 'KeyK', 'KeyF'])
+/** Ignore the stick this close to its centre (share of its travel). */
+const DEAD = 0.22
+
+const typing = () => document.activeElement instanceof HTMLInputElement
 
 export class Controls {
-  private touch: Record<Key, boolean> = { ...EMPTY }
-  private keys: Record<Key, boolean> = { ...EMPTY }
-  private padPointer: number | null = null
-  private firePointer: number | null = null
-  private knob: HTMLElement | null = null
-  private pad: HTMLElement | null = null
-  private fire: HTMLElement | null = null
-  private current: Input = { ...NO_INPUT }
-  onChange: (() => void) | null = null
+  private stick = -1
+  private trigger = false
+  private keys = new Set<string>()
+  private lift: (() => void)[] = []
 
   constructor() {
-    this.knob = document.getElementById('knob')
-    this.pad = document.getElementById('pad')
-    this.fire = document.getElementById('fire')
-    this.attachPad()
-    this.attachFire()
-    this.attachKeys()
-    addEventListener('blur', () => this.reset())
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible') this.reset()
+    const $ = (id: string) => document.getElementById(id)!
+    this.attachStick($('zone-fly'), $('pad'), $('knob'))
+    this.attachTrigger($('zone-fire'), $('fire'))
+    addEventListener('keydown', (e: KeyboardEvent) => {
+      if (!(e.code in STEER || FIRE.has(e.code)) || typing() || e.metaKey || e.ctrlKey || e.altKey) return
+      // Space must still press a focused button while a panel is up.
+      if (e.target instanceof HTMLButtonElement && !document.body.classList.contains('playing')) return
+      e.preventDefault()
+      this.keys.add(e.code)
     })
+    addEventListener('keyup', (e: KeyboardEvent) => this.keys.delete(e.code))
+    addEventListener('blur', () => this.reset())
+    document.addEventListener('visibilitychange', () => this.reset())
   }
 
   get(): Input {
-    return this.current
-  }
-
-  private recompute() {
-    const next: Input = {
-      l: this.touch.l || this.keys.l ? 1 : 0,
-      r: this.touch.r || this.keys.r ? 1 : 0,
-      u: this.touch.u || this.keys.u ? 1 : 0,
-      d: this.touch.d || this.keys.d ? 1 : 0,
-      f: this.touch.f || this.keys.f ? 1 : 0,
+    let dx = 0
+    let dy = 0
+    let fire = this.trigger
+    for (const k of this.keys) {
+      if (FIRE.has(k)) fire = true
+      else {
+        dx += STEER[k]![0]
+        dy += STEER[k]![1]
+      }
     }
-    const c = this.current
-    if (next.l === c.l && next.r === c.r && next.u === c.u && next.d === c.d && next.f === c.f) return
-    this.current = next
-    this.onChange?.()
+    const a = this.stick >= 0 ? this.stick : dx || dy ? headingOf(dx, dy) : NO_INPUT.a
+    return { a, f: fire ? 1 : 0 }
   }
 
+  /** Let go of everything. */
   reset() {
-    this.touch = { ...EMPTY }
-    this.keys = { ...EMPTY }
-    this.padPointer = null
-    this.firePointer = null
-    if (this.knob) this.knob.style.transform = 'translate(0px, 0px)'
-    this.fire?.classList.remove('active')
-    this.recompute()
+    this.keys.clear()
+    for (const lift of this.lift) lift()
   }
 
-  private attachPad() {
-    const pad = this.pad
-    if (!pad) return
-    const move = (e: PointerEvent) => {
-      if (this.padPointer !== e.pointerId) return
-      const r = pad.getBoundingClientRect()
-      const cx = r.left + r.width / 2
-      const cy = r.top + r.height / 2
-      const max = r.width * 0.3
+  /** Follow one finger on `zone` from touch to lift. */
+  private track(zone: HTMLElement, on: { down(e: PointerEvent): void; move?(e: PointerEvent): void; up(): void }) {
+    let finger: number | null = null
+    const lift = () => {
+      finger = null
+      on.up()
+    }
+    const end = (e: PointerEvent) => e.pointerId === finger && lift()
+    zone.addEventListener('pointerdown', (e) => {
+      if (finger !== null) return
+      e.preventDefault()
+      finger = e.pointerId
+      try {
+        zone.setPointerCapture(finger)
+      } catch {}
+      on.down(e)
+    })
+    zone.addEventListener('pointermove', (e) => e.pointerId === finger && on.move?.(e))
+    zone.addEventListener('pointerup', end)
+    zone.addEventListener('pointercancel', end)
+    zone.addEventListener('lostpointercapture', end)
+    this.lift.push(lift)
+  }
+
+  private attachStick(zone: HTMLElement, pad: HTMLElement, knob: HTMLElement) {
+    let cx = 0
+    let cy = 0
+    let travel = 1
+    const steer = (e: PointerEvent) => {
       let dx = e.clientX - cx
       let dy = e.clientY - cy
       const len = Math.hypot(dx, dy)
-      if (len > max) {
-        dx = (dx / len) * max
-        dy = (dy / len) * max
+      this.stick = len > travel * DEAD ? headingOf(dx, dy) : -1
+      if (len > travel) {
+        dx *= travel / len
+        dy *= travel / len
       }
-      if (this.knob) this.knob.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`
-      const dead = 0.22
-      const nx = dx / max
-      const ny = dy / max
-      this.touch.l = nx < -dead
-      this.touch.r = nx > dead
-      this.touch.u = ny < -dead
-      this.touch.d = ny > dead
-      this.recompute()
+      knob.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`
     }
-    const up = (e: PointerEvent) => {
-      if (this.padPointer !== e.pointerId) return
-      this.padPointer = null
-      this.touch.l = this.touch.r = this.touch.u = this.touch.d = false
-      if (this.knob) this.knob.style.transform = 'translate(0px, 0px)'
-      this.recompute()
-    }
-    pad.addEventListener('pointerdown', (e) => {
-      e.preventDefault()
-      this.padPointer = e.pointerId
-      try {
-        pad.setPointerCapture(e.pointerId)
-      } catch {}
-      pad.classList.add('active')
-      move(e)
-    })
-    pad.addEventListener('pointermove', move)
-    pad.addEventListener('pointerup', (e) => {
-      up(e)
-      pad.classList.remove('active')
-    })
-    pad.addEventListener('pointercancel', (e) => {
-      up(e)
-      pad.classList.remove('active')
-    })
-    pad.addEventListener('lostpointercapture', (e) => {
-      up(e)
-      pad.classList.remove('active')
+    this.track(zone, {
+      down: (e) => {
+        const r = pad.getBoundingClientRect()
+        const z = zone.getBoundingClientRect()
+        const half = r.width / 2
+        travel = r.width * 0.3
+        cx = r.left + half
+        cy = r.top + half
+        // A thumb that lands off the pad brings the pad to it.
+        if (Math.hypot(e.clientX - cx, e.clientY - cy) > half) {
+          const within = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(Math.max(lo, hi), v))
+          const x = within(e.clientX, z.left + half, z.right - half)
+          const y = within(e.clientY, z.top + half, z.bottom - half)
+          pad.style.transform = `translate(${Math.round(x - cx)}px, ${Math.round(y - cy)}px)`
+          cx = x
+          cy = y
+        }
+        pad.classList.add('active')
+        steer(e)
+      },
+      move: steer,
+      up: () => {
+        this.stick = -1
+        pad.classList.remove('active')
+        pad.style.transform = ''
+        knob.style.transform = ''
+      },
     })
   }
 
-  private attachFire() {
-    const fire = this.fire
-    if (!fire) return
-    const down = (e: PointerEvent) => {
-      e.preventDefault()
-      this.firePointer = e.pointerId
-      try {
-        fire.setPointerCapture(e.pointerId)
-      } catch {}
-      fire.classList.add('active')
-      this.touch.f = true
-      this.recompute()
-    }
-    const up = (e: PointerEvent) => {
-      if (this.firePointer !== null && this.firePointer !== e.pointerId) return
-      this.firePointer = null
-      fire.classList.remove('active')
-      this.touch.f = false
-      this.recompute()
-    }
-    fire.addEventListener('pointerdown', down)
-    fire.addEventListener('pointerup', up)
-    fire.addEventListener('pointercancel', up)
-    fire.addEventListener('lostpointercapture', up)
-  }
-
-  private attachKeys() {
-    const map = (code: string): Key | null => {
-      switch (code) {
-        case 'ArrowLeft':
-        case 'KeyA':
-          return 'l'
-        case 'ArrowRight':
-        case 'KeyD':
-          return 'r'
-        case 'ArrowUp':
-        case 'KeyW':
-          return 'u'
-        case 'ArrowDown':
-        case 'KeyS':
-          return 'd'
-        case 'Space':
-        case 'KeyJ':
-        case 'KeyK':
-        case 'KeyF':
-          return 'f'
-        default:
-          return null
-      }
-    }
-    const typing = (e: Event) => {
-      const el = e.target as HTMLElement | null
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return true
-      const a = document.activeElement as HTMLElement | null
-      return !!a && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT' || a.isContentEditable)
-    }
-    addEventListener('keydown', (e: KeyboardEvent) => {
-      if (typing(e)) return
-      const k = map(e.code)
-      if (!k) return
-      e.preventDefault()
-      if (!this.keys[k]) {
-        this.keys[k] = true
-        this.recompute()
-      }
-    })
-    addEventListener('keyup', (e: KeyboardEvent) => {
-      if (typing(e)) {
-        this.keys = { ...EMPTY }
-        this.recompute()
-        return
-      }
-      const k = map(e.code)
-      if (!k) return
-      e.preventDefault()
-      if (this.keys[k]) {
-        this.keys[k] = false
-        this.recompute()
-      }
-    })
-    document.addEventListener('focusin', (e) => {
-      if (typing(e)) {
-        this.keys = { ...EMPTY }
-        this.recompute()
-      }
+  private attachTrigger(zone: HTMLElement, fire: HTMLElement) {
+    this.track(zone, {
+      down: () => {
+        this.trigger = true
+        fire.classList.add('active')
+      },
+      up: () => {
+        this.trigger = false
+        fire.classList.remove('active')
+      },
     })
   }
 }
