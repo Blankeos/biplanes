@@ -393,7 +393,7 @@ function sceneFor(world: World | null, now: number): Scene {
   const rival = at.place.is === 'solo' ? RIVALS[rung]!.name : undefined
   if (won(now)) return { is: 'win', view, you, rival }
   const help = !controls.learned && s.planes[you]!.active && !s.paused ? (touch.matches ? 'LEFT: FLY  RIGHT: FIRE' : 'ARROWS: FLY  SPACE: FIRE') : undefined
-  return { is: 'match', view, you, rival, help }
+  return { is: 'match', view, you, rival, help, helpUp: !touch.matches }
 }
 
 function describe(scene: Scene): string {

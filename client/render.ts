@@ -19,7 +19,7 @@ export type Scene =
   | { is: 'title' }
   /** Before a match: whoever is here has their plane on the runway. */
   | { is: 'runway'; here: boolean[]; you: Side | null }
-  | { is: 'match'; view: MatchView; you: Side; /** Names the rival in a solo game. */ rival?: string; help?: string }
+  | { is: 'match'; view: MatchView; you: Side; /** Names the rival in a solo game. */ rival?: string; help?: string; /** The soil is taken by a key: put the help in the sky. */ helpUp?: boolean }
   | { is: 'win'; view: MatchView; you: Side; rival?: string }
 
 // Clouds cut from their sheet; each drifts at its own speed and wraps around.
@@ -141,7 +141,7 @@ export class Renderer {
 
   // ---- the match ----
 
-  private drawMatch({ view, you, rival, help }: Extract<Scene, { is: 'match' }>, time: number, fx: Fx) {
+  private drawMatch({ view, you, rival, help, helpUp }: Extract<Scene, { is: 'match' }>, time: number, fx: Fx) {
     const { ctx } = this
     fx.drawSmoke(ctx)
     ctx.save()
@@ -161,7 +161,7 @@ export class Renderer {
     } else if (time < this.banner.until) {
       drawText(ctx, this.banner.text, W / 2, 28, { ...OUTLINE, color: PAL.yellow })
     }
-    if (help) drawText(ctx, help, W / 2, 178, { ...OUTLINE })
+    if (help) drawText(ctx, help, W / 2, helpUp ? 76 : 178, { ...OUTLINE })
     const out = view.pilots.find((p) => p.side === you)
     if (!me.active) drawText(ctx, 'NEXT MATCH IS YOURS', W / 2, 28, { ...OUTLINE })
     else if (view.phase !== 'play') return

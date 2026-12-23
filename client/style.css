@@ -460,6 +460,21 @@ body:not(.inmatch) #leave,
   }
 }
 
+/* squarer screens leave less room beside the game: keep the keys off the scores */
+@media (orientation: landscape) and (max-aspect-ratio: 2/1) {
+  #corner,
+  #eject {
+    top: calc(22 * var(--px) + var(--top));
+  }
+}
+/* no stick on the screen, so the corner on the soil is free */
+@media (orientation: landscape) and (not (any-pointer: coarse)) {
+  #eject {
+    top: auto;
+    bottom: calc(2 * var(--u) + var(--bottom));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   #eject.urgent {
     animation: none;
