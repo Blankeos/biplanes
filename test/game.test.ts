@@ -426,6 +426,25 @@ describe('bailing out', () => {
     expect(r.game.planes[0]!.rolling).toBe(true)
   })
 
+  test('without the chute a long fall kills and costs a point; a short drop does not', () => {
+    for (const [y, survives] of [
+      [80, false],
+      [148, true],
+    ] as const) {
+      const r = rig()
+      begin(r)
+      r.game.scores[0] = 1
+      place(r, 0, 60, y)
+      eject(r, 0)
+      stepFor(r, 1.6)
+      expect(r.game.pilots.length).toBe(survives ? 1 : 0)
+      expect(r.game.scores[0]).toBe(survives ? 1 : 0)
+      expect(r.events.some((e) => e.t === 'splat')).toBe(!survives)
+      stepFor(r, r.game.opts.respawnTime + 0.1)
+      expect(r.game.planes[0]!.alive).toBe(!survives)
+    }
+  })
+
   test('there is nothing to bail out of on the runway', () => {
     const r = rig()
     begin(r)
@@ -503,19 +522,46 @@ describe('guns', () => {
     expect(r.game.planes[1]!.alive).toBe(true)
   })
 
-  test('popping a parachute scores a bonus point', () => {
+  /** Side 1 hangs under a chute with side 0 about to shoot from the left, at `dy` from the pilot's boots. */
+  const hanging = (dy: number) => {
     const r = rig()
     begin(r)
-    place(r, 1, 140, 80)
+    place(r, 1, 140, 60)
     eject(r, 1)
     eject(r, 1)
-    stepFor(r, 0.45)
+    stepFor(r, 0.6)
     const pilot = r.game.pilots[0]!
-    place(r, 0, pilot.x, pilot.y + 24, -Math.PI / 2)
+    place(r, 0, pilot.x - 35, pilot.y + dy, 0)
     input(r, 0, { f: 1 })
-    stepFor(r, 0.3)
-    expect(pilot.popped).toBe(true)
-    expect(r.game.scores[0]).toBe(1)
+    r.step()
+    input(r, 0, { a: UP })
+    return { r, pilot }
+  }
+
+  test('a shot chute lets the pilot fall, and the fall is the shooter’s point', () => {
+    const { r, pilot } = hanging(-20)
+    stepFor(r, 0.2)
+    expect(pilot).toMatchObject({ popped: true, chute: false, by: 0 })
+    expect(r.game.scores[0]).toBe(0)
+    eject(r, 1)
+    expect(pilot.chute).toBe(false) // there is no second one
+    stepFor(r, 1.5)
+    expect(r.game.pilots).toEqual([])
+    expect(r.game.scores).toEqual([1, 0, 0, 0])
+  })
+
+  test('a shot pilot is a point at once, under the chute or on foot', () => {
+    const { r, pilot } = hanging(-4)
+    stepFor(r, 0.2)
+    expect(r.game.pilots).toEqual([])
+    expect(r.game.scores).toEqual([1, 0, 0, 0])
+    r.game.pilots.push(Object.assign(pilot, { x: 200, y: GROUND_Y, landed: true, chute: false, by: null }))
+    place(r, 0, 170, GROUND_Y - 10, 0)
+    input(r, 0, { f: 1 })
+    r.step()
+    input(r, 0, { a: UP })
+    stepFor(r, 0.2)
+    expect(r.game.scores).toEqual([2, 0, 0, 0])
   })
 
   test('the spawn shield soaks up bullets', () => {

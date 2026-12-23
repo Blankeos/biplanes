@@ -33,9 +33,11 @@ export const HANGAR = { x: WORLD.w / 2, half: 14, top: GROUND_Y - 20 } as const
 /** A plane is a capsule along its fuselage, matching the sprite: 26 px nose to tail, 14 px wing to wheels. */
 export const HULL_HALF = 6
 export const HULL_R = 7
-export const PILOT_R = 8
+
 /** A pilot on foot, px per second. */
 const RUN = 46
+/** Hitting the ground faster than this is the end. A short drop is fine. */
+const HARD_LANDING = 110
 
 /** Parked at the ends of the field, facing the hangar. */
 export const PARKED_Y = CRASH_Y - 1
@@ -158,18 +160,19 @@ function bailOut(side: Side, p: PlaneView): PilotView {
   p.rising = false
   const vx = Math.cos(p.angle) * p.speed * 0.4
   const vy = Math.sin(p.angle) * p.speed * 0.35 - 70
-  return { side, x: p.x, y: p.y, vx, vy, chute: false, popped: false, landed: false, age: 0 }
+  return { side, x: p.x, y: p.y, vx, vy, chute: false, popped: false, landed: false, dead: false, by: null, age: 0 }
 }
 
 /** How far left or right the stick leans, -1..1. */
 const lean = (input: Input) => (input.a < 0 ? 0 : Math.cos((input.a / HEADINGS) * TAU))
 
 /** At the hangar, or on its roof: a new plane is waiting. */
-export const isHome = (p: PilotView) => Math.abs(wrapDx(HANGAR.x, p.x)) < HANGAR.half + 3 && p.y >= HANGAR.top
+const overHangar = (p: PilotView) => Math.abs(wrapDx(HANGAR.x, p.x)) < HANGAR.half + 3
+export const isHome = (p: PilotView) => !p.dead && p.y >= HANGAR.top && overHangar(p)
 
 /** Fall, or drift under the chute, or run, wherever the stick leans. */
 export function stepPilot(p: PilotView, input: Input, dt: number) {
-  if (isHome(p)) return // the host takes it from here
+  if (p.dead || isHome(p)) return // the host takes it from here
   p.age += dt
   if (p.landed) {
     const way = lean(input)
@@ -186,8 +189,10 @@ export function stepPilot(p: PilotView, input: Input, dt: number) {
   }
   p.x = wrapX(p.x + p.vx * dt)
   p.y += p.vy * dt
-  if (p.y >= GROUND_Y) {
-    p.y = GROUND_Y
+  const floor = overHangar(p) ? HANGAR.top : GROUND_Y
+  if (p.y >= floor) {
+    p.y = floor
+    p.dead = p.vy > HARD_LANDING
     p.vx = 0
     p.vy = 0
     p.chute = false
@@ -239,6 +244,9 @@ export function hitsPlane(x: number, y: number, p: PlaneView): boolean {
   return Math.hypot(dx - ux * along, dy - uy * along) <= HULL_R
 }
 
-export function hitsPilot(x: number, y: number, p: PilotView): boolean {
-  return p.chute && Math.hypot(wrapDx(p.x, x), y - (p.y - 12)) <= PILOT_R + 2
+/** What a bullet hits of someone outside a plane: the canopy is an easy target, the pilot a small one. */
+export function hitsPilot(x: number, y: number, p: PilotView): 'chute' | 'pilot' | null {
+  const dx = wrapDx(p.x, x)
+  if (Math.hypot(dx, y - (p.y - 5)) <= 6) return 'pilot'
+  return p.chute && Math.hypot(dx, y - (p.y - 20)) <= 11 ? 'chute' : null
 }

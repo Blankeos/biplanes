@@ -245,7 +245,11 @@ export class Game implements World {
     for (const side of SIDES) {
       const p = this.planes[side]!
       if (!p.active || (p.alive && !p.empty)) continue
-      const pilot = this.pilots.find((o) => o.side === side)
+      let pilot = this.pilots.find((o) => o.side === side)
+      if (pilot?.dead) {
+        this.splat(pilot)
+        pilot = undefined
+      }
       if (pilot && !isHome(pilot)) continue // a new plane is a run away
       if (pilot) {
         this.pilots = this.pilots.filter((o) => o !== pilot)
@@ -276,9 +280,7 @@ export class Game implements World {
         this.down(side, p, null, 0)
         continue
       }
-      const lost = Math.min(1, this.scores[side]!)
-      this.scores[side]! -= lost
-      this.down(side, p, null, -lost)
+      this.down(side, p, null, this.blunder(side))
     }
 
     this.bullets = this.bullets.filter((b) => this.phase !== 'play' || !this.strike(b))
@@ -303,14 +305,20 @@ export class Game implements World {
       }
       return true
     }
-    // Parachuting pilots are fair game: pop the chute for a bonus point.
-    const pilot = this.pilots.find((p) => p.side !== b.side && hitsPilot(b.x, b.y, p))
-    if (!pilot) return false
-    pilot.chute = false
-    pilot.popped = true
-    this.emit({ t: 'pop', side: b.side, on: pilot.side, x: pilot.x, y: pilot.y - 12 })
-    this.score(b.side)
-    return true
+    // Pilots are fair game, in the air and on foot.
+    for (const pilot of this.pilots) {
+      const part = pilot.side !== b.side && !pilot.dead && hitsPilot(b.x, b.y, pilot)
+      if (!part) continue
+      pilot.by = b.side
+      if (part === 'pilot') this.splat(pilot)
+      else {
+        pilot.chute = false
+        pilot.popped = true
+        this.emit({ t: 'pop', side: b.side, on: pilot.side, x: pilot.x, y: pilot.y - 20 })
+      }
+      return true
+    }
+    return false
   }
 
   private score(side: Side) {
@@ -320,6 +328,21 @@ export class Game implements World {
     this.winner = side
     this.ready = none()
     this.emit({ t: 'win', side })
+  }
+
+  /** Dying without a rival's help costs a point, if there is one to lose. */
+  private blunder(side: Side) {
+    const lost = Math.min(1, this.scores[side]!)
+    this.scores[side]! -= lost
+    return -lost
+  }
+
+  /** The end of a pilot outside the plane: now the long wait, as after any death. */
+  private splat(o: World['pilots'][number]) {
+    this.pilots = this.pilots.filter((other) => other !== o)
+    this.planes[o.side]!.respawn = this.opts.respawnTime
+    this.emit({ t: 'splat', side: o.side, by: o.by, x: o.x, y: o.y, points: o.by === null ? this.blunder(o.side) : 1 })
+    if (o.by !== null) this.score(o.by)
   }
 
   /** Explosion. Whoever is still inside goes with it. */

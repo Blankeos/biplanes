@@ -72,6 +72,8 @@ export interface PilotView {
   chute: boolean
   popped: boolean
   landed: boolean
+  dead: boolean // hit the ground too fast; the host clears it away
+  by: Side | null // who shot the chute away, and gets the point if the fall kills
   age: number
 }
 
@@ -118,6 +120,8 @@ export type ServerEvent =
   /** `by` is the shooter, or null for flying into the ground / dropping out. */
   | { t: 'boom'; side: Side; by: Side | null; x: number; y: number; points: number }
   | { t: 'pop'; side: Side; on: Side; x: number; y: number }
+  /** A pilot died outside the plane. `by` as in a boom. */
+  | { t: 'splat'; side: Side; by: Side | null; x: number; y: number; points: number }
   | { t: 'eject'; side: Side; x: number; y: number }
   | { t: 'chute'; side: Side; x: number; y: number }
   | { t: 'spawn'; side: Side; x: number; y: number }
@@ -171,7 +175,7 @@ export function packSnapshot(s: Snapshot): PackedSnapshot {
     s.acks,
     s.planes.map((p) => [r2(p.x), r2(p.y), r4(p.angle), r2(p.speed), p.hp, bits([p.alive, p.active, p.stalled, p.rolling, p.rising, p.empty, p.held]), r2(p.respawn), r2(p.invuln), r4(p.fire)]),
     s.bullets.map((b) => [b.id, r2(b.x), r2(b.y), r4(b.angle), b.side, r2(b.life)]),
-    s.pilots.map((p) => [p.side, r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), bits([p.chute, p.popped, p.landed]), r2(p.age)]),
+    s.pilots.map((p) => [p.side, r2(p.x), r2(p.y), r2(p.vx), r2(p.vy), bits([p.chute, p.popped, p.landed, p.dead]), p.by ?? -1, r2(p.age)]),
   ]
 }
 
@@ -208,7 +212,7 @@ export function unpackSnapshot(p: PackedSnapshot): Snapshot {
       fire: fire!,
     })),
     bullets: bullets.map(([id, x, y, angle, side, life]) => ({ id: id!, x: x!, y: y!, angle: angle!, side: side as Side, life: life! })),
-    pilots: pilots.map(([side, x, y, vx, vy, f, age]) => ({
+    pilots: pilots.map(([side, x, y, vx, vy, f, by, age]) => ({
       side: side as Side,
       x: x!,
       y: y!,
@@ -217,6 +221,8 @@ export function unpackSnapshot(p: PackedSnapshot): Snapshot {
       chute: bit(f!, 0),
       popped: bit(f!, 1),
       landed: bit(f!, 2),
+      dead: bit(f!, 3),
+      by: by! < 0 ? null : (by as Side),
       age: age!,
     })),
   }
