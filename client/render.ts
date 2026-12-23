@@ -176,7 +176,8 @@ export class Renderer {
     const facing = Math.cos(p.angle)
     if (Math.abs(facing) > 0.15) this.flipped[side] = facing < 0
     for (const x of wrapped(p.x)) this.plane(side, x, p.y, p.angle, time, fx.isStruck(side), this.flipped[side])
-    if (side !== you) return
+    if (side !== you || p.empty) return
+    if (p.stalled && view.phase === 'play') this.drawCue('STALL', p.x, p.y - 26, time)
     if (view.phase === 'count' || p.invuln > 0) this.drawYou(p.x, p.y, time)
     if (p.rolling) this.drawTakeoff(p, time)
   }
@@ -229,7 +230,7 @@ export class Renderer {
   private drawWayHome(p: PilotView, time: number) {
     if (p.dead) return
     if (!p.landed && !p.chute && !p.popped) return this.drawCue('CHUTE!', p.x, p.y - 36, time)
-    if (p.landed) this.drawYou(p.x, p.y, time)
+    if (p.landed) this.drawYou(p.x, p.y + 12, time)
     // The hangar waves you in, and arrows run the short way there.
     const { ctx } = this
     const top = Math.round(HANGAR.top - 13 + Math.sin(time * 6) * 2)
