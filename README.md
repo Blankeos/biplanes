@@ -2,7 +2,7 @@
 
 An 8-bit biplane dogfight for the phone browser. Fly solo against three rivals, or put 2 to 4 phones in one sky. No install, no accounts, no game server.
 
-**Play: https://biplanes.carloantonioct.workers.dev**
+**Play: https://biplanes.taleon.workers.dev**
 
 - **SOLO** takes you through the Rookie, the Veteran and the Ace.
 - **HOST GAME** shows a QR code. The others scan it, or tap **JOIN** and type the room code. The host starts.
